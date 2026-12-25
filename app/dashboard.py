@@ -30,6 +30,7 @@ st.set_page_config(
     page_title="AquaVoltaics DSS — Hybrid Multi-Loop RAS Control Center",
     page_icon="🐟",
     layout="wide",
+    initial_sidebar_state="auto",
 )
 
 TEXT = {
@@ -212,6 +213,86 @@ with st.sidebar:
 lang = st.session_state["lang"]
 T = TEXT[lang]
 
+# Shared responsive & mobile-first CSS (works cleanly on iOS/Android & desktop)
+st.markdown(
+    """
+    <style>
+    [data-testid="stMetric"] {
+        background: rgba(148, 163, 184, 0.06);
+        border: 1px solid rgba(148, 163, 184, 0.18);
+        border-radius: 12px;
+        padding: 0.7rem 0.85rem;
+    }
+    @media (max-width: 768px) {
+        [data-testid="stMainBlockContainer"] {
+            padding: 1.1rem 0.75rem 2.5rem 0.75rem !important;
+        }
+        h1 {
+            font-size: 1.42rem !important;
+            line-height: 1.28 !important;
+            margin-bottom: 0.35rem !important;
+        }
+        h2, h3 {
+            font-size: 1.12rem !important;
+            line-height: 1.3 !important;
+        }
+        /* 2-column KPI card grid on mobile instead of tall single-column stack */
+        [data-testid="stHorizontalBlock"]:has([data-testid="stMetric"]) {
+            display: flex !important;
+            flex-direction: row !important;
+            flex-wrap: wrap !important;
+            gap: 0.55rem !important;
+        }
+        [data-testid="stHorizontalBlock"]:has([data-testid="stMetric"]) > [data-testid="stColumn"] {
+            flex: 1 1 calc(50% - 0.55rem) !important;
+            min-width: calc(50% - 0.55rem) !important;
+            width: calc(50% - 0.55rem) !important;
+        }
+        [data-testid="stMetric"] {
+            padding: 0.55rem 0.65rem !important;
+        }
+        [data-testid="stMetricLabel"] p {
+            font-size: 0.78rem !important;
+            white-space: normal !important;
+        }
+        [data-testid="stMetricValue"] {
+            font-size: 1.28rem !important;
+        }
+        [data-testid="stMetricDelta"] {
+            font-size: 0.75rem !important;
+        }
+        /* Swipeable horizontal tab bar on mobile */
+        .stTabs [role="tablist"] {
+            overflow-x: auto !important;
+            overflow-y: hidden !important;
+            flex-wrap: nowrap !important;
+            -webkit-overflow-scrolling: touch !important;
+            scrollbar-width: none !important;
+            gap: 0.35rem !important;
+            padding-bottom: 0.2rem !important;
+        }
+        .stTabs [role="tablist"]::-webkit-scrollbar {
+            display: none !important;
+        }
+        .stTabs [role="tab"] {
+            white-space: nowrap !important;
+            flex-shrink: 0 !important;
+            font-size: 0.86rem !important;
+            padding: 0.45rem 0.6rem !important;
+        }
+        /* Keep top-corner flag toggle compact on mobile */
+        .st-key-corner_flag_toggle button {
+            width: auto !important;
+            padding: 0.25rem 0.7rem !important;
+            min-height: 2.1rem !important;
+            font-size: 0.85rem !important;
+        }
+    }
+    </style>
+    """,
+    unsafe_allow_html=True,
+)
+
 # Modern Streamlit 1.38+ RTL CSS targeting exact app containers while preserving LTR Plotly charts
 if lang == "he":
     st.markdown(
@@ -251,14 +332,17 @@ with h_flag:
         st.session_state["lang"] = "he" if lang == "en" else "en"
         st.rerun()
 
+PLOTLY_CONFIG = {"displayModeBar": False, "responsive": True}
 
-def style_fig(fig: go.Figure, height: int = 460) -> go.Figure:
+
+def style_fig(fig: go.Figure, height: int = 440) -> go.Figure:
     fig.update_layout(
         height=height,
-        margin=dict(l=20, r=20, t=44, b=20),
+        margin=dict(l=12, r=12, t=48, b=22),
         paper_bgcolor="rgba(0,0,0,0)",
         plot_bgcolor="rgba(0,0,0,0)",
-        legend=dict(orientation="h", yanchor="bottom", y=1.02, xanchor="right", x=1),
+        font=dict(size=12),
+        legend=dict(orientation="h", yanchor="bottom", y=1.03, xanchor="right", x=1, font=dict(size=11)),
     )
     return fig
 
@@ -365,7 +449,7 @@ if mode_idx == 1:
     fig_csv.add_trace(go.Scatter(x=feat["timestamp"], y=feat["tan_mg_l"], name="TAN (mg/L)"), row=1, col=1)
     fig_csv.add_trace(go.Scatter(x=feat["timestamp"], y=feat["nh3_mg_l"], name="NH3 (mg/L)", line=dict(color="#ef4444")), row=2, col=1)
     fig_csv.add_hline(y=thresholds.nh3_critical_mg_l, line_dash="dash", line_color="#ef4444", row=2, col=1)
-    st.plotly_chart(style_fig(fig_csv, 480), use_container_width=True)
+    st.plotly_chart(style_fig(fig_csv, 440), use_container_width=True, config=PLOTLY_CONFIG)
     st.stop()
 
 # MODE 0 (Hybrid Live Weather) or MODE 2 (Offline Synthetic)
@@ -429,7 +513,7 @@ with tab1:
         fig.add_trace(go.Scatter(x=window_df["timestamp"], y=window_df["temp_c"], name="Temp (°C)", line=dict(color="#fb923c", width=1.8, dash="dot")), row=1, col=1, secondary_y=True)
         fig.add_trace(go.Scatter(x=window_df["timestamp"], y=window_df["tan_mg_l"], name="TAN (mg/L)", line=dict(color="#34d399", width=2.2)), row=2, col=1)
         fig.add_hline(y=thresholds.tan_critical_mg_l, line_dash="dash", line_color="#ef4444", row=2, col=1)
-        st.plotly_chart(style_fig(fig, 470), use_container_width=True)
+        st.plotly_chart(style_fig(fig, 430), use_container_width=True, config=PLOTLY_CONFIG)
 
     with col_right:
         st.subheader(T["decisions_title"])
@@ -468,7 +552,7 @@ with tab2:
     fig_shade.add_trace(go.Scatter(x=unshaded_sample["timestamp"], y=unshaded_sample["temp_c"], name="Open Pond (0%)", line=dict(color="#ef4444", dash="dot")), row=1, col=1)
     fig_shade.add_trace(go.Scatter(x=shaded_sample["timestamp"], y=shaded_sample["temp_c"], name=f"Solar-Covered ({shading_pct}%)", line=dict(color="#38bdf8", width=2.5)), row=1, col=1)
     fig_shade.add_trace(go.Scatter(x=shaded_sample["timestamp"], y=shaded_sample["pv_power_kw"], name="PV Output (kW)", fill="tozeroy", line=dict(color="#f59e0b")), row=2, col=1)
-    st.plotly_chart(style_fig(fig_shade, 500), use_container_width=True)
+    st.plotly_chart(style_fig(fig_shade, 450), use_container_width=True, config=PLOTLY_CONFIG)
 
 with tab3:
     st.subheader(T["ai_sub"])
@@ -490,12 +574,12 @@ with tab3:
     fig_ml.add_trace(go.Scatter(x=tp["timestamp"], y=tp["do_mg_l"], name="Actual DO (mg/L)", line=dict(color="#38bdf8")), row=1, col=1)
     fig_ml.add_hline(y=4.3, line_dash="dash", line_color="#ef4444", row=1, col=1)
     fig_ml.add_trace(go.Scatter(x=tp["timestamp"], y=tp["predicted_risk_prob"], name="6h Hypoxia Risk", fill="tozeroy", line=dict(color="#ef4444")), row=2, col=1)
-    st.plotly_chart(style_fig(fig_ml, 460), use_container_width=True)
+    st.plotly_chart(style_fig(fig_ml, 430), use_container_width=True, config=PLOTLY_CONFIG)
 
     st.subheader(T["feat_imp_title"])
     top_imp = ew_hypoxia["feature_importances"].head(8).iloc[::-1]
     fig_imp = go.Figure(go.Bar(x=top_imp["importance"], y=top_imp["feature"], orientation="h", marker_color="#14b8a6"))
-    st.plotly_chart(style_fig(fig_imp, 300), use_container_width=True)
+    st.plotly_chart(style_fig(fig_imp, 290), use_container_width=True, config=PLOTLY_CONFIG)
 
 with tab4:
     st.subheader(T["n_sub"])
@@ -508,4 +592,4 @@ with tab4:
     fig_n.add_hline(y=thresholds.tan_critical_mg_l, line_dash="dash", line_color="#ef4444", row=1, col=1)
     fig_n.add_trace(go.Scatter(x=feat["timestamp"], y=feat["nitrate_mg_l"], name="NO3 (mg/L)", line=dict(color="#34d399")), row=1, col=1, secondary_y=True)
     fig_n.add_trace(go.Scatter(x=feat["timestamp"], y=feat["no3_to_tan_ratio"], name="NO3 / TAN", line=dict(color="#a78bfa")), row=2, col=1)
-    st.plotly_chart(style_fig(fig_n, 480), use_container_width=True)
+    st.plotly_chart(style_fig(fig_n, 440), use_container_width=True, config=PLOTLY_CONFIG)
