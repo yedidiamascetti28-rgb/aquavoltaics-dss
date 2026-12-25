@@ -14,6 +14,8 @@ from aquavoltaics.auth_autonomy import (
     pond_differs_from_default,
     pond_spec_to_config,
     resolve_autonomy_control,
+    can_save_custom_pond,
+    has_saved_operator_profile,
     validate_custom_pond_name,
     validate_pattern_code,
     validate_pin_code,
@@ -274,3 +276,66 @@ def test_autonomy_levels_plc_interlock_and_manual_override():
     assert record["pond_name"] == "Pond 1"
     assert record["operator_name"] == "Operator A"
     assert record["autonomy_level"] == 2
+
+
+def test_has_saved_operator_profile_validation():
+    assert has_saved_operator_profile(None) is False
+    assert has_saved_operator_profile({}) is False
+    assert (
+        has_saved_operator_profile(
+            {"name": "", "auth_mode": "pin", "auth_hash": "abc", "auth_salt": "xyz"}
+        )
+        is False
+    )
+    assert (
+        has_saved_operator_profile(
+            {"name": "Yedidia", "auth_mode": "pin", "auth_hash": "", "auth_salt": "xyz"}
+        )
+        is False
+    )
+    assert (
+        has_saved_operator_profile(
+            {"name": "Yedidia", "auth_mode": "invalid", "auth_hash": "abc", "auth_salt": "xyz"}
+        )
+        is False
+    )
+    assert (
+        has_saved_operator_profile(
+            {"name": "Yedidia", "auth_mode": "pin", "auth_hash": "abc", "auth_salt": "xyz"}
+        )
+        is True
+    )
+    assert (
+        has_saved_operator_profile(
+            {"name": "Yedidia", "auth_mode": "pattern", "auth_hash": "abc", "auth_salt": "xyz"}
+        )
+        is True
+    )
+
+
+def test_can_save_custom_pond_requires_saved_authenticated_user():
+    default_spec = dict(DEFAULT_POND_SPEC)
+    custom_spec = {**DEFAULT_POND_SPEC, "surface_area_m2": 650.0, "volume_m3": 812.5}
+    saved_profile = {
+        "name": "Yedidia",
+        "auth_mode": "pin",
+        "auth_hash": "deadbeef",
+        "auth_salt": "salty",
+    }
+    unsaved_profile = {
+        "name": "",
+        "auth_mode": "",
+        "auth_hash": "",
+        "auth_salt": "",
+    }
+
+    # Default dimensions do not require an authenticated saved user
+    assert can_save_custom_pond(default_spec, False, unsaved_profile) is True
+
+    # Custom dimensions are blocked without auth or without a saved profile
+    assert can_save_custom_pond(custom_spec, False, unsaved_profile) is False
+    assert can_save_custom_pond(custom_spec, True, unsaved_profile) is False
+    assert can_save_custom_pond(custom_spec, False, saved_profile) is False
+
+    # Custom dimensions are allowed once the user has a saved profile and is authenticated
+    assert can_save_custom_pond(custom_spec, True, saved_profile) is True

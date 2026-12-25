@@ -33,7 +33,9 @@ from aquavoltaics.auth_autonomy import (
     VECTOR_ICON_IDS,
     SafetyLimits,
     build_command_log_record,
+    can_save_custom_pond,
     generate_salt,
+    has_saved_operator_profile,
     hash_access_secret,
     pond_differs_from_default,
     pond_spec_to_config,
@@ -288,6 +290,21 @@ TEXT = {
         "pond_reset_btn": "Activate Default Simulation",
         "pond_err_name": "Please enter a pond name when parameters differ from the default simulation.",
         "pond_saved_msg": "Saved and activated pond: {name}",
+        "pond_user_req_info": "To save a pond with custom dimensions so it persists across future visits, please sign in or create a user profile (via the User menu in the top bar or Section B below).",
+        "pond_err_user_req": "Sign in or save a user profile first to save custom pond '{name}' permanently. Use the User menu in the top bar (or Section B below) — once signed in, '{name}' will be saved automatically.",
+        "pond_pending_banner": "Pending custom pond '{name}' — sign in or save your user profile to store it permanently.",
+        "pond_auto_saved_msg": "Signed in & permanently saved custom pond: {name}",
+        "topbar_user_guest": "👤 User",
+        "topbar_user_signin": "🔑 Sign In",
+        "topbar_status_guest": "Guest (Not Saved)",
+        "topbar_saved_ponds_cnt": "Saved custom ponds: {n}",
+        "topbar_quick_setup_hint": "Enter your name and set a 4-digit PIN or 3×3 pattern to save your user profile & custom ponds in this browser.",
+        "topbar_new_or_edit": "New / Edit User",
+        "topbar_back_signin": "Back to Sign In",
+        "topbar_edit_profile": "Edit Profile / Code",
+        "topbar_lock_btn": "Lock / Sign Out",
+        "auth_err_name_req": "Please enter a username before saving an access code.",
+        "topbar_signin_hint": "Enter your PIN or 3×3 pattern for quick sign-in:",
         "op_section_title": "Operator Profile, Access Code & Autonomy Level",
         "op_mode_edit": "Edit Profile & Code",
         "op_mode_login": "Sign In as Existing Operator",
@@ -536,6 +553,21 @@ TEXT = {
         "pond_reset_btn": "חזור לברירת מחדל",
         "pond_err_name": "חובה להזין שם לבריכה כאשר המידות או הפרמטרים שונים מתצורת הסימולציה הדיפולטיבית.",
         "pond_saved_msg": "הבריכה נשמרה והופעלה: {name}",
+        "pond_user_req_info": "כדי לשמור בריכה במידות חדשות כך שתישמר גם בביקורים הבאים באפליקציה, יש להתחבר או לשמור משתמש (דרך חלונית המשתמש בראש המסך או בסעיף פרופיל המפעיל למטה).",
+        "pond_err_user_req": "כדי לשמור את הבריכה '{name}' גם לפעם הבאה, יש לשמור משתמש או להתחבר תחילה. לחץ על כפתור המשתמש למעלה (או הגדר פרופיל למטה) — מיד לאחר ההתחברות הבריכה תישמר אוטומטית.",
+        "pond_pending_banner": "הבריכה '{name}' ממתינה לשמירה — התחבר או שמור משתמש כדי לשמור אותה לצמיתות.",
+        "pond_auto_saved_msg": "התחברת בהצלחה והבריכה '{name}' נשמרה לחשבון המשתמש!",
+        "topbar_user_guest": "👤 משתמש",
+        "topbar_user_signin": "🔑 התחברות",
+        "topbar_status_guest": "אורח (ללא משתמש שמור)",
+        "topbar_saved_ponds_cnt": "בריכות שמורות: {n}",
+        "topbar_quick_setup_hint": "הזן שם משתמש והגדר קוד 4 ספרות או תבנית 3×3 כדי לשמור משתמש ובריכות מותאמות בדפדפן.",
+        "topbar_new_or_edit": "משתמש חדש / עריכת פרופיל",
+        "topbar_back_signin": "חזור להתחברות",
+        "topbar_edit_profile": "ערוך פרופיל / קוד",
+        "topbar_lock_btn": "נעל / התנתק",
+        "auth_err_name_req": "חובה להזין שם משתמש לפני שמירת קוד הגישה.",
+        "topbar_signin_hint": "הזן קוד או תבנית להתחברות מהירה:",
         "op_section_title": "פרופיל מפעיל, קוד גישה ורמת אוטונומיה",
         "op_mode_edit": "עריכת פרופיל וקוד",
         "op_mode_login": "כניסה כמפעיל קיים",
@@ -653,6 +685,9 @@ st.session_state.setdefault("ls_save_seq", 0)
 st.session_state.setdefault("last_pad_nonce", None)
 st.session_state.setdefault("auth_feedback", None)
 st.session_state.setdefault("op_ui_mode", "edit")
+st.session_state.setdefault("pending_custom_pond", None)
+st.session_state.setdefault("pond_save_feedback", None)
+st.session_state.setdefault("topbar_auth_mode", "auto")
 
 
 def _mark_localstorage_dirty() -> None:
@@ -717,6 +752,140 @@ if (
             st.session_state["active_pond_id"] = DEFAULT_POND_ID
         st.rerun()
 
+
+
+def _commit_custom_pond(clean_name: str, candidate_spec: dict[str, Any]) -> str:
+    """Save or update a custom pond in session_state, activate it, and mark localStorage dirty."""
+    existing = next((p for p in st.session_state["saved_ponds"] if p.get("name") == clean_name), None)
+    pond_id = existing["id"] if existing else f"pond_{uuid.uuid4().hex[:8]}"
+    new_spec = {
+        "id": pond_id,
+        "name": clean_name,
+        "is_default": False,
+        **candidate_spec,
+    }
+    updated_list = [p for p in st.session_state["saved_ponds"] if p.get("id") != pond_id]
+    updated_list.append(new_spec)
+    st.session_state["saved_ponds"] = updated_list
+    st.session_state["active_pond_id"] = pond_id
+    _apply_pond_sliders(new_spec)
+    _mark_localstorage_dirty()
+    return pond_id
+
+
+def _maybe_commit_pending_pond(cur_T: dict[str, Any]) -> str | None:
+    """If a custom pond draft was waiting for user auth, save it immediately and return its name."""
+    pending = st.session_state.get("pending_custom_pond")
+    if not isinstance(pending, dict):
+        return None
+    p_name = str(pending.get("name", "")).strip()
+    p_spec = pending.get("spec")
+    prof = st.session_state.get("operator_profile", {})
+    if (
+        p_name
+        and isinstance(p_spec, dict)
+        and can_save_custom_pond(p_spec, bool(st.session_state.get("is_authenticated")), prof)
+    ):
+        _commit_custom_pond(p_name, p_spec)
+        st.session_state["pending_custom_pond"] = None
+        st.session_state["pond_save_feedback"] = ("ok", cur_T["pond_auto_saved_msg"].format(name=p_name))
+        return p_name
+    return None
+
+
+def _process_auth_pad_event(
+    pad_res: Any,
+    pad_purpose: str,
+    prof: dict[str, Any],
+    cur_T: dict[str, Any],
+    cur_is_he: bool,
+    source: str = "tab5",
+    override_name: str | None = None,
+) -> bool:
+    """Unified handler for _auth_pad_comp events from both the topbar user popover and Tab 5."""
+    if not isinstance(pad_res, dict) or pad_res.get("nonce") == st.session_state.get("last_pad_nonce"):
+        return False
+    st.session_state["last_pad_nonce"] = pad_res.get("nonce")
+    act = pad_res.get("action")
+    if act == "back":
+        if source == "topbar":
+            st.session_state["topbar_auth_mode"] = "auto"
+        else:
+            st.session_state["op_ui_mode"] = "login" if pad_purpose == "set" else "edit"
+        st.session_state["auth_feedback"] = None
+        return True
+
+    if act != "submit":
+        return False
+
+    pmode = str(pad_res.get("mode", "pin"))
+    psecret = str(pad_res.get("secret", ""))
+    if pad_purpose == "set":
+        eff_name = (override_name if override_name is not None else str(prof.get("name", ""))).strip()
+        if not eff_name:
+            st.session_state["auth_feedback"] = ("err", cur_T["auth_err_name_req"])
+            return True
+        valid = validate_pin_code(psecret) if pmode == "pin" else validate_pattern_code(psecret)
+        if valid:
+            salt = generate_salt()
+            prof["name"] = eff_name
+            prof["auth_mode"] = pmode
+            prof["auth_salt"] = salt
+            prof["auth_hash"] = hash_access_secret(pmode, psecret, salt)
+            st.session_state["operator_profile"] = prof
+            st.session_state["is_authenticated"] = True
+            st.session_state["topbar_auth_mode"] = "auto"
+            auto_saved = _maybe_commit_pending_pond(cur_T)
+            if auto_saved:
+                st.session_state["auth_feedback"] = ("ok", cur_T["pond_auto_saved_msg"].format(name=auto_saved))
+            else:
+                st.session_state["auth_feedback"] = ("ok", cur_T["auth_set_ok"])
+            _mark_localstorage_dirty()
+            return True
+        return False
+
+    # pad_purpose == "verify"
+    ok = verify_access_secret(
+        pmode,
+        psecret,
+        str(prof.get("auth_hash", "")),
+        str(prof.get("auth_salt", "")),
+    )
+    if ok:
+        st.session_state["is_authenticated"] = True
+        st.session_state["topbar_auth_mode"] = "auto"
+        auto_saved = _maybe_commit_pending_pond(cur_T)
+        if auto_saved:
+            st.session_state["auth_feedback"] = ("ok", cur_T["pond_auto_saved_msg"].format(name=auto_saved))
+        else:
+            st.session_state["auth_feedback"] = ("ok", cur_T["auth_login_ok"])
+        cur_lang = "he" if cur_is_he else "en"
+        cur_pond_spec = next(
+            (p for p in st.session_state.get("saved_ponds", []) if p.get("id") == st.session_state.get("active_pond_id")),
+            DEFAULT_POND_SPEC,
+        )
+        cur_pond_name = pond_display_name(cur_pond_spec, cur_lang)
+        op_shown = str(prof.get("name", "")).strip() or cur_T["op_default_name"]
+        st.session_state["command_log"].append(
+            build_command_log_record(
+                timestamp=pd.Timestamp.now(),
+                pond_name=cur_pond_name,
+                operator_name=op_shown,
+                autonomy_level=int(st.session_state.get("autonomy_level", 1)),
+                severity="CMD",
+                finding="Operator Authenticated" if not cur_is_he else "אימות מפעיל הושלם",
+                action=(
+                    f"Access unlocked via {pmode.upper()}"
+                    if not cur_is_he
+                    else f"הרשאת פקודות נפתחה ({'קוד ספרות' if pmode == 'pin' else 'תבנית חיבור'})"
+                ),
+            )
+        )
+        return True
+
+    st.session_state["is_authenticated"] = False
+    st.session_state["auth_feedback"] = ("err", cur_T["auth_login_err"])
+    return True
 
 def switch_language(next_lang: str) -> None:
     """Persist sidebar/control selections across EN <-> HE language reruns."""
@@ -836,8 +1005,10 @@ def inject_global_styles(rtl_mode: bool) -> None:
         }
         .st-key-av_sticky_header [data-testid="stHorizontalBlock"],
         .st-key-av_scenario_pills [data-testid="stHorizontalBlock"],
-        .st-key-av_op_mode_toggle [data-testid="stHorizontalBlock"] {
+        .st-key-av_op_mode_toggle [data-testid="stHorizontalBlock"],
+        [data-testid="stPopoverBody"] {
             direction: rtl !important;
+            text-align: right !important;
         }
         .st-key-av_scenario_pills button,
         .st-key-av_op_mode_toggle button {
@@ -882,7 +1053,8 @@ def inject_global_styles(rtl_mode: bool) -> None:
         .av-icon-tile,
         .st-key-av_sticky_header [data-testid="stHorizontalBlock"],
         .st-key-av_scenario_pills [data-testid="stHorizontalBlock"],
-        .st-key-av_op_mode_toggle [data-testid="stHorizontalBlock"] {
+        .st-key-av_op_mode_toggle [data-testid="stHorizontalBlock"],
+        [data-testid="stPopoverBody"] {
             direction: ltr !important;
             text-align: left !important;
         }
@@ -1019,6 +1191,7 @@ def inject_global_styles(rtl_mode: bool) -> None:
             min-width: 0 !important;
             width: auto !important;
         }}
+        .st-key-av_sticky_header [data-testid="stHorizontalBlock"] > [data-testid="stColumn"]:nth-child(2),
         .st-key-av_sticky_header [data-testid="stHorizontalBlock"] > [data-testid="stColumn"]:last-child {{
             flex: 0 0 auto !important;
             width: auto !important;
@@ -1026,6 +1199,52 @@ def inject_global_styles(rtl_mode: bool) -> None:
             display: flex !important;
             align-items: center !important;
             justify-content: flex-end !important;
+        }}
+        .st-key-av_sticky_header [data-testid="stPopover"] button {{
+            min-height: 2.2rem !important;
+            padding: 0.24rem 0.68rem !important;
+            border-radius: 999px !important;
+            border: 1px solid rgba(56, 189, 248, 0.35) !important;
+            background: rgba(15, 23, 42, 0.72) !important;
+            color: #f8fafc !important;
+            font-size: 0.84rem !important;
+            font-weight: 600 !important;
+            white-space: nowrap !important;
+            max-width: 11.5rem !important;
+            overflow: hidden !important;
+            text-overflow: ellipsis !important;
+            transition: border-color 0.16s ease, background 0.16s ease !important;
+        }}
+        .st-key-av_sticky_header [data-testid="stPopover"] button:hover {{
+            border-color: rgba(20, 184, 166, 0.75) !important;
+            background: rgba(15, 23, 42, 0.92) !important;
+        }}
+        [data-testid="stPopoverBody"] {{
+            min-width: 300px !important;
+            max-width: min(370px, 92vw) !important;
+            padding: 0.85rem 0.95rem !important;
+        }}
+        .av-topbar-user-card {{
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 0.55rem;
+            padding: 0.48rem 0.62rem;
+            border-radius: 10px;
+            background: rgba(30, 41, 59, 0.55);
+            border: 1px solid var(--av-border);
+            margin-bottom: 0.55rem;
+        }}
+        .av-topbar-user-name {{
+            font-size: 0.92rem;
+            font-weight: 700;
+            color: var(--av-text);
+            line-height: 1.25;
+        }}
+        .av-topbar-user-sub {{
+            font-size: 0.75rem;
+            color: var(--av-muted);
+            margin-top: 0.1rem;
         }}
 
         .av-title-block {{
@@ -1693,7 +1912,8 @@ def inject_global_styles(rtl_mode: bool) -> None:
             .av-title-block {{ padding: 0.06rem 0 0.24rem 0 !important; }}
             .av-title-block h1 {{ font-size: 0.98rem !important; line-height: 1.28 !important; }}
             h2, h3 {{ font-size: 1.02rem !important; line-height: 1.35 !important; }}
-            .st-key-corner_flag_toggle button {{ min-width: 4.1rem !important; min-height: 2.0rem !important; padding: 0.2rem 0.56rem !important; font-size: 0.82rem !important; }}
+            .st-key-corner_flag_toggle button {{ min-width: 3.9rem !important; min-height: 2.0rem !important; padding: 0.2rem 0.52rem !important; font-size: 0.80rem !important; }}
+            .st-key-av_sticky_header [data-testid="stPopover"] button {{ min-height: 2.0rem !important; padding: 0.2rem 0.52rem !important; font-size: 0.79rem !important; max-width: 7.4rem !important; }}
             .stTabs [role="tab"] {{ font-size: 0.79rem !important; padding: 0.34rem 0.52rem !important; min-height: 2.24rem !important; }}
             html.av-header-hidden [data-testid="stHeader"] {{ transform: translateY(-110%) !important; opacity: 0 !important; pointer-events: none !important; }}
             html.av-header-hidden .av-sticky-header-slot,
@@ -2265,14 +2485,137 @@ def _clean_html(raw_html: str) -> str:
 
 
 def render_sticky_header(title_text: str) -> None:
-    """Render the sticky centered top bar with title and compact language toggle."""
+    """Render the sticky top bar with title, compact quick-auth user popover, and language toggle."""
+    prof = st.session_state.get("operator_profile", {})
+    is_auth = bool(st.session_state.get("is_authenticated", False))
+    has_saved = has_saved_operator_profile(prof)
+    has_code = bool(prof.get("auth_hash") and prof.get("auth_salt"))
+    raw_name = str(prof.get("name", "")).strip()
+    short_name = (raw_name[:12] + "…") if len(raw_name) > 13 else raw_name
+
+    if is_auth and has_saved:
+        user_btn_label = f"🟢 {short_name}"
+    elif has_code:
+        user_btn_label = f"🔑 {short_name}" if short_name else T["topbar_user_signin"]
+    else:
+        user_btn_label = T["topbar_user_guest"]
+
     with st.container(key="av_sticky_header"):
-        h_main, h_flag = st.columns([11, 1.5], vertical_alignment="center")
+        h_main, h_user, h_flag = st.columns([9.4, 2.2, 1.4], vertical_alignment="center")
         with h_main:
             st.markdown(
                 f'<div class="av-title-block"><h1>{bidi_html(title_text)}</h1></div>',
                 unsafe_allow_html=True,
             )
+        with h_user:
+            with st.popover(user_btn_label, use_container_width=False):
+                display_user = raw_name if raw_name else T["topbar_status_guest"]
+                perm_txt = T["op_perm_auth"] if is_auth else T["op_perm_ro"]
+                perm_cls = "av-pill-auth" if is_auth else "av-pill-ro"
+                n_custom_ponds = len([p for p in st.session_state.get("saved_ponds", []) if not p.get("is_default")])
+                ponds_sub = T["topbar_saved_ponds_cnt"].format(n=n_custom_ponds)
+
+                st.markdown(
+                    f'<div class="av-topbar-user-card">'
+                    f'<div><div class="av-topbar-user-name">{bidi_html(display_user)}</div>'
+                    f'<div class="av-topbar-user-sub">{bidi_html(ponds_sub)}</div></div>'
+                    f'<span class="av-pill {perm_cls}">{bidi_html(perm_txt)}</span>'
+                    f'</div>',
+                    unsafe_allow_html=True,
+                )
+
+                pending_pond = st.session_state.get("pending_custom_pond")
+                if isinstance(pending_pond, dict) and pending_pond.get("name"):
+                    st.warning(T["pond_pending_banner"].format(name=pending_pond["name"]))
+
+                fb = st.session_state.get("auth_feedback")
+                if fb:
+                    if fb[0] == "ok":
+                        st.success(fb[1])
+                    else:
+                        st.error(fb[1])
+
+                tb_mode = st.session_state.get("topbar_auth_mode", "auto")
+                if is_auth and has_saved and tb_mode != "setup":
+                    c_lock, c_edit = st.columns(2, gap="small")
+                    with c_lock:
+                        if st.button(T["topbar_lock_btn"], key="btn_topbar_lock", use_container_width=True):
+                            st.session_state["is_authenticated"] = False
+                            st.session_state["topbar_auth_mode"] = "auto"
+                            st.session_state["auth_feedback"] = None
+                            st.rerun()
+                    with c_edit:
+                        if st.button(T["topbar_edit_profile"], key="btn_topbar_edit", use_container_width=True):
+                            st.session_state["topbar_auth_mode"] = "setup"
+                            st.session_state["auth_feedback"] = None
+                            st.rerun()
+                else:
+                    show_verify = has_code and tb_mode != "setup"
+                    if show_verify:
+                        st.caption(T["topbar_signin_hint"])
+                        top_pad_res = _auth_pad_comp(
+                            rtl=is_he,
+                            initialMode=str(prof.get("auth_mode", "pin")) if prof.get("auth_mode") in ("pin", "pattern") else "pin",
+                            purpose="verify",
+                            lblPinTab=T["pad_pin_tab"],
+                            lblPatternTab=T["pad_pattern_tab"],
+                            lblClear=T["pad_clear"],
+                            lblDel=T["pad_del"],
+                            lblBack=T["pad_back"],
+                            lblPromptPin=T["pad_prompt_ver_pin"],
+                            lblPromptPattern=T["pad_prompt_ver_pat"],
+                            lblMinPointsErr=T["pad_min_pts"],
+                            lblSubmitted=T["pad_captured"],
+                            key="av_auth_pad_topbar_verify",
+                        )
+                        if _process_auth_pad_event(top_pad_res, "verify", prof, T, is_he, source="topbar"):
+                            st.rerun()
+                        if st.button(T["topbar_new_or_edit"], key="btn_topbar_switch_setup", use_container_width=True):
+                            st.session_state["topbar_auth_mode"] = "setup"
+                            st.session_state["auth_feedback"] = None
+                            st.rerun()
+                    else:
+                        st.caption(T["topbar_quick_setup_hint"])
+                        tb_name = st.text_input(
+                            T["op_name_lbl"],
+                            value=raw_name,
+                            placeholder=T["op_name_ph"],
+                            key=f"topbar_op_name_{lang}",
+                        )
+                        if tb_name.strip() != raw_name:
+                            prof["name"] = tb_name.strip()
+                            st.session_state["operator_profile"] = prof
+                            _mark_localstorage_dirty()
+                        top_pad_res = _auth_pad_comp(
+                            rtl=is_he,
+                            initialMode=str(prof.get("auth_mode", "pin")) if prof.get("auth_mode") in ("pin", "pattern") else "pin",
+                            purpose="set",
+                            lblPinTab=T["pad_pin_tab"],
+                            lblPatternTab=T["pad_pattern_tab"],
+                            lblClear=T["pad_clear"],
+                            lblDel=T["pad_del"],
+                            lblBack=T["pad_back"],
+                            lblPromptPin=T["pad_prompt_set_pin"],
+                            lblPromptPattern=T["pad_prompt_set_pat"],
+                            lblMinPointsErr=T["pad_min_pts"],
+                            lblSubmitted=T["pad_captured"],
+                            key="av_auth_pad_topbar_set",
+                        )
+                        if _process_auth_pad_event(
+                            top_pad_res,
+                            "set",
+                            prof,
+                            T,
+                            is_he,
+                            source="topbar",
+                            override_name=tb_name,
+                        ):
+                            st.rerun()
+                        if has_code:
+                            if st.button(T["topbar_back_signin"], key="btn_topbar_back_signin", use_container_width=True):
+                                st.session_state["topbar_auth_mode"] = "auto"
+                                st.session_state["auth_feedback"] = None
+                                st.rerun()
         with h_flag:
             next_label = "🇮🇱 עב" if lang == "en" else "🇺🇸 EN"
             if st.button(next_label, key="corner_flag_toggle", help="Switch Language / החלף שפה"):
@@ -3970,6 +4313,15 @@ with tab5:
 
     # Section A: Custom Pond Dimensions & Saved Ponds
     st.markdown(f'<div class="av-section-title">{bidi_html(T["pond_form_title"])}</div>', unsafe_allow_html=True)
+    _pond_fb = st.session_state.get("pond_save_feedback")
+    if _pond_fb:
+        if _pond_fb[0] == "ok":
+            st.success(_pond_fb[1])
+        else:
+            st.warning(_pond_fb[1])
+    _cur_prof_for_pond = st.session_state.get("operator_profile", {})
+    if not (is_authenticated and has_saved_operator_profile(_cur_prof_for_pond)):
+        st.info(T["pond_user_req_info"])
     p_col1, p_col2 = st.columns(2, gap="medium")
     with p_col1:
         f_pond_name = st.text_input(
@@ -4072,28 +4424,32 @@ with tab5:
             clean_name = f_pond_name.strip()
             if not validate_custom_pond_name(clean_name, candidate_spec):
                 st.error(T["pond_err_name"])
+            elif not can_save_custom_pond(
+                candidate_spec,
+                is_authenticated,
+                st.session_state.get("operator_profile", {}),
+            ):
+                st.session_state["pending_custom_pond"] = {
+                    "name": clean_name,
+                    "spec": candidate_spec,
+                }
+                st.session_state["pond_save_feedback"] = (
+                    "warn",
+                    T["pond_err_user_req"].format(name=clean_name),
+                )
+                st.rerun()
             else:
                 if not clean_name and not pond_differs_from_default(candidate_spec):
                     st.session_state["active_pond_id"] = DEFAULT_POND_ID
+                    st.session_state["pending_custom_pond"] = None
+                    st.session_state["pond_save_feedback"] = None
                     _apply_pond_sliders(DEFAULT_POND_SPEC)
                     _mark_localstorage_dirty()
                     st.rerun()
                 else:
-                    existing = next((p for p in st.session_state["saved_ponds"] if p.get("name") == clean_name), None)
-                    pond_id = existing["id"] if existing else f"pond_{uuid.uuid4().hex[:8]}"
-                    new_spec = {
-                        "id": pond_id,
-                        "name": clean_name,
-                        "is_default": False,
-                        **candidate_spec,
-                    }
-                    updated_list = [p for p in st.session_state["saved_ponds"] if p.get("id") != pond_id]
-                    updated_list.append(new_spec)
-                    st.session_state["saved_ponds"] = updated_list
-                    st.session_state["active_pond_id"] = pond_id
-                    _apply_pond_sliders(new_spec)
-                    _mark_localstorage_dirty()
-                    st.success(T["pond_saved_msg"].format(name=clean_name))
+                    _commit_custom_pond(clean_name, candidate_spec)
+                    st.session_state["pending_custom_pond"] = None
+                    st.session_state["pond_save_feedback"] = ("ok", T["pond_saved_msg"].format(name=clean_name))
                     st.rerun()
     with b_rst_col:
         if st.button(T["pond_reset_btn"], key="btn_reset_default_pond", use_container_width=True):
@@ -4281,58 +4637,8 @@ with tab5:
                 lblSubmitted=T["pad_captured"],
                 key=f"av_auth_pad_{pad_purpose}",
             )
-            if isinstance(pad_res, dict) and pad_res.get("nonce") != st.session_state.get("last_pad_nonce"):
-                st.session_state["last_pad_nonce"] = pad_res.get("nonce")
-                act = pad_res.get("action")
-                if act == "back":
-                    st.session_state["op_ui_mode"] = "login" if pad_purpose == "set" else "edit"
-                    st.session_state["auth_feedback"] = None
-                    st.rerun()
-                elif act == "submit":
-                    pmode = str(pad_res.get("mode", "pin"))
-                    psecret = str(pad_res.get("secret", ""))
-                    if pad_purpose == "set":
-                        valid = validate_pin_code(psecret) if pmode == "pin" else validate_pattern_code(psecret)
-                        if valid:
-                            salt = generate_salt()
-                            prof["auth_mode"] = pmode
-                            prof["auth_salt"] = salt
-                            prof["auth_hash"] = hash_access_secret(pmode, psecret, salt)
-                            st.session_state["operator_profile"] = prof
-                            st.session_state["is_authenticated"] = True
-                            st.session_state["auth_feedback"] = ("ok", T["auth_set_ok"])
-                            _mark_localstorage_dirty()
-                            st.rerun()
-                    else:
-                        ok = verify_access_secret(
-                            pmode,
-                            psecret,
-                            str(prof.get("auth_hash", "")),
-                            str(prof.get("auth_salt", "")),
-                        )
-                        if ok:
-                            st.session_state["is_authenticated"] = True
-                            st.session_state["auth_feedback"] = ("ok", T["auth_login_ok"])
-                            st.session_state["command_log"].append(
-                                build_command_log_record(
-                                    timestamp=pd.Timestamp.now(),
-                                    pond_name=active_pond_name,
-                                    operator_name=op_shown_name,
-                                    autonomy_level=autonomy_level,
-                                    severity="CMD",
-                                    finding="Operator Authenticated" if not is_he else "אימות מפעיל הושלם",
-                                    action=(
-                                        f"Access unlocked via {pmode.upper()}"
-                                        if not is_he
-                                        else f"הרשאת פקודות נפתחה ({'קוד ספרות' if pmode == 'pin' else 'תבנית חיבור'})"
-                                    ),
-                                )
-                            )
-                            st.rerun()
-                        else:
-                            st.session_state["is_authenticated"] = False
-                            st.session_state["auth_feedback"] = ("err", T["auth_login_err"])
-                            st.rerun()
+            if _process_auth_pad_event(pad_res, pad_purpose, prof, T, is_he, source="tab5"):
+                st.rerun()
 
     st.divider()
 

@@ -76,6 +76,28 @@ def validate_custom_pond_name(name: str, spec: dict[str, Any]) -> bool:
     return not pond_differs_from_default(spec)
 
 
+def has_saved_operator_profile(profile: dict[str, Any] | None) -> bool:
+    """Return True when an operator profile has both a saved name and a configured PIN/3x3 code."""
+    if not isinstance(profile, dict):
+        return False
+    name = str(profile.get("name", "")).strip()
+    auth_mode = str(profile.get("auth_mode", "")).strip()
+    auth_hash = str(profile.get("auth_hash", "")).strip()
+    auth_salt = str(profile.get("auth_salt", "")).strip()
+    return bool(name and auth_mode in ("pin", "pattern") and auth_hash and auth_salt)
+
+
+def can_save_custom_pond(
+    spec: dict[str, Any],
+    is_authenticated: bool,
+    operator_profile: dict[str, Any] | None,
+) -> bool:
+    """Require a saved and authenticated operator profile to persist non-default custom pond dimensions."""
+    if not pond_differs_from_default(spec):
+        return True
+    return bool(is_authenticated) and has_saved_operator_profile(operator_profile)
+
+
 def pond_spec_to_config(
     spec: dict[str, Any],
     shading_override: float | None = None,
