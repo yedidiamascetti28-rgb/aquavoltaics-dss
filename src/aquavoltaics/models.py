@@ -63,7 +63,7 @@ def train_anomaly_detector(
     work["ph_delta_3h"] = work["ph"].diff(3).fillna(0.0)
 
     X = work[ANOMALY_FEATURE_COLS].fillna(0.0)
-    split_idx = int(len(work) * 0.75)
+    split_idx = max(10, int(len(work) * 0.75))
 
     pipeline = Pipeline(
         [
@@ -118,8 +118,8 @@ def train_early_warning_model(
     cv_recalls: list[float] = []
 
     for train_idx, val_idx in tscv.split(X):
-        y_train, y_val = y.iloc[train_idx], y.iloc[val_idx]
-        if y_train.nunique() < 2 or y_val.nunique() < 2:
+        y_train_fold, y_val_fold = y.iloc[train_idx], y.iloc[val_idx]
+        if y_train_fold.nunique() < 2 or y_val_fold.nunique() < 2:
             continue
         clf = HistGradientBoostingClassifier(
             max_depth=4,
@@ -128,15 +128,36 @@ def train_early_warning_model(
             class_weight="balanced",
             random_state=seed,
         )
-        clf.fit(X.iloc[train_idx], y_train)
+        clf.fit(X.iloc[train_idx], y_train_fold)
         probs = clf.predict_proba(X.iloc[val_idx])[:, 1]
-        cv_pr_aucs.append(float(average_precision_score(y_val, probs)))
-        cv_recalls.append(float(recall_score(y_val, (probs >= 0.5).astype(int), zero_division=0)))
+        cv_pr_aucs.append(float(average_precision_score(y_val_fold, probs)))
+        cv_recalls.append(float(recall_score(y_val_fold, (probs >= 0.5).astype(int), zero_division=0)))
 
     # Final chronological holdout (first 75% train, last 25% test — strictly no shuffling)
     split_idx = int(len(data) * 0.75)
     X_train, X_test = X.iloc[:split_idx], X.iloc[split_idx:]
     y_train, y_test = y.iloc[:split_idx], y.iloc[split_idx:]
+
+    if y_train.nunique() < 2:
+        test_results = data.iloc[split_idx:][["timestamp", "do_mg_l", "tan_mg_l", "temp_c", target_col]].copy()
+        test_results["predicted_risk_prob"] = 0.0
+        test_results["predicted_alert"] = 0
+        empty_imp = pd.DataFrame({"feature": EARLY_WARNING_FEATURE_COLS, "importance": 0.0})
+        return {
+            "model": None,
+            "metrics": {
+                "cv_pr_auc_mean": 0.0,
+                "cv_recall_mean": 0.0,
+                "holdout_pr_auc": 0.0,
+                "holdout_roc_auc": 0.0,
+                "holdout_precision": 0.0,
+                "holdout_recall": 0.0,
+                "holdout_f1": 0.0,
+                "positive_rate_pct": float(y_test.mean() * 100.0),
+            },
+            "feature_importances": empty_imp,
+            "test_predictions": test_results,
+        }
 
     final_model = HistGradientBoostingClassifier(
         max_depth=4,
@@ -162,14 +183,19 @@ def train_early_warning_model(
         "positive_rate_pct": float(y_test.mean() * 100.0),
     }
 
-    perm = permutation_importance(
-        final_model, X_test, y_test, n_repeats=5, random_state=seed, scoring="average_precision"
-    )
+    if has_both_classes:
+        perm = permutation_importance(
+            final_model, X_test, y_test, n_repeats=5, random_state=seed, scoring="average_precision"
+        )
+        imp_vals = perm.importances_mean
+    else:
+        imp_vals = np.zeros(len(EARLY_WARNING_FEATURE_COLS))
+
     importances = (
         pd.DataFrame(
             {
                 "feature": EARLY_WARNING_FEATURE_COLS,
-                "importance": perm.importances_mean,
+                "importance": imp_vals,
             }
         )
         .sort_values("importance", ascending=False)

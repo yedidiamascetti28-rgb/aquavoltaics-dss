@@ -34,7 +34,7 @@ def simulate_multiloop_pond(
     if external_weather is not None and len(external_weather) >= 48:
         w = external_weather.reset_index(drop=True)
         n_hours = len(w)
-        timestamps = pd.to_datetime(w["timestamp"])
+        timestamps = pd.DatetimeIndex(pd.to_datetime(w["timestamp"]))
         ambient_temp = w["ambient_temp_c"].to_numpy(dtype=float)
         raw_solar = np.clip(w["raw_solar_w_m2"].to_numpy(dtype=float), 0.0, None)
     else:
