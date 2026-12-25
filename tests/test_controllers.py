@@ -57,3 +57,25 @@ def test_high_ml_hypoxia_risk_throttles_feeding():
     }
     decision = recommend_feeding_and_recirculation(row, hypoxia_prob_6h=0.80)
     assert decision["feed_multiplier_pct"] == 50
+
+
+def test_hebrew_alerts_isolate_ltr_ranges_and_units():
+    row = {
+        "do_mg_l": 6.4,
+        "tan_mg_l": 1.2,
+        "nh3_mg_l": 0.02,
+        "temp_c": 23.6,
+        "ph": 7.5,
+        "nitrate_mg_l": 20.0,
+        "feeding_activity_idx": 0.80,
+        "sensor_quality_flag": False,
+    }
+    status = evaluate_pond_status(row, lang="he")
+    decision = recommend_feeding_and_recirculation(row, lang="he")
+
+    joined_alerts = " ".join(status["alerts"])
+    assert "\u206624–30°C\u2069" in joined_alerts
+    assert "\u206623.6°C\u2069" in joined_alerts
+    assert "\u20661.20 mg/L\u2069" in joined_alerts
+    assert "\u206650%\u2069" in decision["feed_reason"]
+    assert "\u2066+20%\u2069" in decision["recirc_reason"]

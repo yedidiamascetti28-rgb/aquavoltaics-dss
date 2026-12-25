@@ -8,6 +8,14 @@ import pandas as pd
 
 from aquavoltaics.config import PondConfig, WaterQualityThresholds
 
+LRI = "\u2066"
+PDI = "\u2069"
+
+
+def _ltr(value: str) -> str:
+    """Isolate LTR numbers, units, ranges, and Latin terms inside RTL Hebrew strings."""
+    return f"{LRI}{value}{PDI}"
+
 
 def evaluate_pond_status(
     row: pd.Series | dict[str, Any],
@@ -45,66 +53,66 @@ def evaluate_pond_status(
         escalate(
             "CRITICAL",
             f"Hypoxia risk: DO={do_val:.2f} mg/L (<= {th.do_critical_mg_l} mg/L).",
-            f"סכנת היפוקסיה קריטית: חמצן מומס {do_val:.2f} מ״ג/ליטר (מתחת לסף {th.do_critical_mg_l}).",
+            f"סכנת היפוקסיה קריטית: חמצן מומס {_ltr(f'{do_val:.2f} mg/L')} (מתחת לסף {_ltr(f'{th.do_critical_mg_l:g} mg/L')}).",
         )
     elif do_val <= th.do_warning_mg_l:
         escalate(
             "WARNING",
             f"Low DO: {do_val:.2f} mg/L (<= {th.do_warning_mg_l} mg/L).",
-            f"חמצן מומס נמוך: {do_val:.2f} מ״ג/ליטר (מתחת לסף {th.do_warning_mg_l}).",
+            f"חמצן מומס נמוך: {_ltr(f'{do_val:.2f} mg/L')} (מתחת לסף {_ltr(f'{th.do_warning_mg_l:g} mg/L')}).",
         )
 
     if tan_val >= th.tan_critical_mg_l:
         escalate(
             "CRITICAL",
             f"TAN KPI breach: {tan_val:.2f} mg/L (>= {th.tan_critical_mg_l} mg/L).",
-            f"חריגה מיעד האמוניה: {tan_val:.2f} מ״ג/ליטר (מעל סף {th.tan_critical_mg_l}).",
+            f"חריגה מיעד האמוניה ({_ltr('TAN')}): {_ltr(f'{tan_val:.2f} mg/L')} (מעל סף {_ltr(f'{th.tan_critical_mg_l:g} mg/L')}).",
         )
     elif tan_val >= th.tan_warning_mg_l:
         escalate(
             "WARNING",
             f"Elevated TAN: {tan_val:.2f} mg/L (>= {th.tan_warning_mg_l} mg/L).",
-            f"עלייה ברמת האמוניה הכללית: {tan_val:.2f} מ״ג/ליטר.",
+            f"עלייה ברמת האמוניה הכללית ({_ltr('TAN')}): {_ltr(f'{tan_val:.2f} mg/L')}.",
         )
 
     if nh3_val >= th.nh3_critical_mg_l:
         escalate(
             "CRITICAL",
             f"Toxic NH3 level: {nh3_val:.3f} mg/L (>= {th.nh3_critical_mg_l} mg/L).",
-            f"רמת אמוניה רעילה גבוהה: {nh3_val:.3f} מ״ג/ליטר (מעל סף {th.nh3_critical_mg_l}).",
+            f"רמת אמוניה רעילה גבוהה ({_ltr('NH₃')}): {_ltr(f'{nh3_val:.3f} mg/L')} (מעל סף {_ltr(f'{th.nh3_critical_mg_l:g} mg/L')}).",
         )
     elif nh3_val >= th.nh3_warning_mg_l:
         escalate(
             "WARNING",
             f"Rising unionized NH3: {nh3_val:.3f} mg/L.",
-            f"אמוניה רעילה בעלייה: {nh3_val:.3f} מ״ג/ליטר.",
+            f"אמוניה רעילה בעלייה ({_ltr('NH₃')}): {_ltr(f'{nh3_val:.3f} mg/L')}.",
         )
 
     if temp_val >= th.temp_critical_high_c:
         escalate(
             "CRITICAL",
             f"Thermal stress: Temp={temp_val:.1f} C.",
-            f"עקת חום חמורה: טמפרטורת מים {temp_val:.1f}°C.",
+            f"עקת חום חמורה: טמפרטורת מים {_ltr(f'{temp_val:.1f}°C')}.",
         )
     elif temp_val > th.temp_max_optimal_c or temp_val < th.temp_min_optimal_c:
         escalate(
             "INFO",
             f"Temperature outside optimal band ({th.temp_min_optimal_c}-{th.temp_max_optimal_c} C): {temp_val:.1f} C.",
-            f"טמפרטורת המים מחוץ לטווח האופטימלי ({th.temp_min_optimal_c:.0f}–{th.temp_max_optimal_c:.0f}°C): כעת {temp_val:.1f}°C.",
+            f"טמפרטורת המים מחוץ לטווח האופטימלי ({_ltr(f'{th.temp_min_optimal_c:.0f}–{th.temp_max_optimal_c:.0f}°C')}): כעת {_ltr(f'{temp_val:.1f}°C')}.",
         )
 
     if ph_val < th.ph_min or ph_val > th.ph_max:
         escalate(
             "WARNING",
             f"pH outside target band ({th.ph_min}-{th.ph_max}): {ph_val:.2f}.",
-            f"רמת החומציות מחוץ לטווח היעד ({th.ph_min}–{th.ph_max}): כעת {ph_val:.2f}.",
+            f"רמת החומציות ({_ltr('pH')}) מחוץ לטווח היעד ({_ltr(f'{th.ph_min:g}–{th.ph_max:g}')}): כעת {_ltr(f'{ph_val:.2f}')}.",
         )
 
     if no3_val >= th.nitrate_critical_mg_l:
         escalate(
             "WARNING",
             f"High Nitrate ({no3_val:.1f} mg/L) — inspect denitrification/aquaponics loop.",
-            f"ריכוז חנקות גבוה ({no3_val:.1f} מ״ג/ליטר) — מומלץ לבדוק את מעגל הדניטריפיקציה והאקוופוניקה.",
+            f"ריכוז חנקות גבוה ({_ltr(f'{no3_val:.1f} mg/L')}) — מומלץ לבדוק את מעגל הדניטריפיקציה והאקוופוניקה.",
         )
 
     if not alerts:
@@ -162,14 +170,14 @@ def recommend_feeding_and_recirculation(
     elif (hypoxia_prob_6h is not None and hypoxia_prob_6h >= 0.65) or do_val <= th.do_warning_mg_l or tan_val >= th.tan_warning_mg_l or nh3_val >= th.nh3_warning_mg_l:
         feed_factor = 0.5
         feed_reason = (
-            "הפחתת האכלה ב-50%: אזהרת איכות מים או סיכון מוגבר להיפוקסיה ב-6 השעות הקרובות."
+            f"הפחתת האכלה ב-{_ltr('50%')}: אזהרת איכות מים או סיכון מוגבר להיפוקסיה ב-{_ltr('6')} השעות הקרובות."
             if is_he
             else "REDUCE FEEDING (-50%): Water quality warning or elevated 6h hypoxia risk."
         )
     elif activity < 0.45:
         feed_factor = 0.75
         feed_reason = (
-            "הפחתת האכלה ב-25%: זוהתה ירידה בפעילות האכלה של הדגים."
+            f"הפחתת האכלה ב-{_ltr('25%')}: זוהתה ירידה בפעילות האכלה של הדגים."
             if is_he
             else "REDUCE FEEDING (-25%): Low acoustic/visual feeding activity index."
         )
@@ -186,21 +194,21 @@ def recommend_feeding_and_recirculation(
     if tan_val >= th.tan_critical_mg_l or nh3_val >= th.nh3_critical_mg_l:
         recirc_factor = 1.40
         recirc_reason = (
-            "הגברת סחרור (+40%): האצת סינון אמוניה דרך הפילטר האירובי והאקוופוניקה."
+            f"הגברת סחרור ({_ltr('+40%')}): האצת סינון אמוניה דרך הפילטר האירובי והאקוופוניקה."
             if is_he
             else "BOOST RECIRCULATION (+40%): Maximize aerobic biofilter & aquaponic stripping."
         )
     elif tan_val >= th.tan_warning_mg_l or no3_val >= th.nitrate_warning_mg_l:
         recirc_factor = 1.20
         recirc_reason = (
-            "הגברת סחרור (+20%): עומס חנקן מוגבר במעגל הביולוגי."
+            f"הגברת סחרור ({_ltr('+20%')}): עומס חנקן מוגבר במעגל הביולוגי."
             if is_he
             else "INCREASE RECIRCULATION (+20%): Elevated nitrogen load in Multi-Loop system."
         )
     elif do_val <= th.do_warning_mg_l:
         recirc_factor = 1.15
         recirc_reason = (
-            "הגברת סחרור (+15%): תמיכה בחמצון וערבול המים בבריכה."
+            f"הגברת סחרור ({_ltr('+15%')}): תמיכה בחמצון וערבול המים בבריכה."
             if is_he
             else "INCREASE RECIRCULATION (+15%): Support oxygenation & water mixing."
         )
