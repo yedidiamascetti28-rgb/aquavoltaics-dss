@@ -32,7 +32,6 @@ st.set_page_config(
     layout="wide",
 )
 
-# Bilingual dictionary (English + Hebrew)
 TEXT = {
     "en": {
         "title": "🐟 AquaVoltaics — Hybrid Multi-Loop RAS Decision Support System",
@@ -71,6 +70,7 @@ TEXT = {
         "now": "Now",
         "decisions_title": "Biological Control Decisions",
         "status_label": "Status",
+        "severity_map": {"OK": "OK", "INFO": "INFO", "WARNING": "WARNING", "CRITICAL": "CRITICAL"},
         "feed_ctrl": "Feeding Controller",
         "recirc_ctrl": "Multi-Loop Recirculation Controller",
         "chart_do_temp": "Dissolved Oxygen (mg/L) & Temperature (°C)",
@@ -97,82 +97,99 @@ TEXT = {
         "chart_n_bot": "Biofilter Health Ratio (NO3 / TAN)",
         "csv_upload": "Upload Pond Sensor CSV (Kaggle / AquaSustain / Field Log)",
         "csv_stress": "Optional Stress-Test Injection on Real Data",
+        "stress_opts": ["None", "night_hypoxia", "biofilter_failure", "sensor_spike"],
         "csv_info": "Upload any CSV containing pond sensor columns (e.g., `temperature`, `dissolved_oxygen`, `ph`, `ammonia`, `nitrate`) to run causal cleaning, Emerson NH₃ toxicity calculation, biological control decisions, and stress-testing.",
         "csv_chart_title": "Uploaded Telemetry + Causal Cleaning & NH₃ Toxicity",
+        "unit_kg_day": "kg/day",
+        "unit_m3_hr": "m³/hr",
     },
     "he": {
-        "title": "🐟 AquaVoltaics — מערכת תומכת החלטות היברידית ל-Multi-Loop RAS",
-        "csv_title": "🐟 AquaVoltaics — ניתוח נתוני בריכות אמיתיים (CSV) ו-Stress-Test",
-        "controls_header": "☀️ בקרת AquaVoltaics",
-        "mode_label": "מצב נתונים (ארכיטקטורה היברידית)",
+        "title": "🐟 אקווה-וולטאיקס — מערכת בקרה וחיזוי לבריכות דגים סולאריות",
+        "csv_title": "🐟 אקווה-וולטאיקס — ניתוח נתוני בריכות אמיתיים ובדיקות עומס",
+        "controls_header": "☀️ פאנל שליטה ובקרה",
+        "mode_label": "מקור נתונים (ארכיטקטורה היברידית)",
         "modes": [
-            "היברידי: אקלים וקרינה חיים מהערבה (Open-Meteo) + סימולטור",
-            "העלאת CSV אמיתי מבריכות (Kaggle / שטח) + Stress-Test",
-            "סימולטור Multi-Loop סינתטי (אופליין)",
+            "מצב היברידי: אקלים חי מהערבה + סימולטור בריכה",
+            "העלאת קובץ נתונים אמיתי (CSV) + בדיקת עומס",
+            "סימולטור קיץ מלא (מצב אופליין)",
         ],
         "shading": "אחוז הצללה סולארית (%)",
         "salinity": "מליחות מים (ppt)",
         "mullet": "ביומסת בורי (ק״ג)",
-        "prawn": "ביומסת סרטני מקרוברכיום (ק״ג)",
+        "prawn": "ביומסת סרטני מים מתוקים (ק״ג)",
         "days": "אופק סימולציה (ימים)",
         "inject": "הזרקת אירועי עקה ותקלות חיישן",
-        "weather_live": "אקלים חי מהערבה — Open-Meteo (30.77°N, 35.24°E)",
-        "weather_offline": "פרופיל קיץ ערבה סינתטי (מצב אופליין)",
-        "caption_prefix": "מקור אקלים וקרינה",
-        "caption_chem": "כימיית מים: Benson & Krause (1984) + Emerson (1975)",
+        "weather_live": "אקלים וקרינה חיים מהערבה (Open-Meteo)",
+        "weather_offline": "פרופיל קיץ ערבה סינתטי (אופליין)",
+        "caption_prefix": "מקור נתוני אקלים",
+        "caption_chem": "משוואות כימיית מים תקניות (מסיסות חמצן ואמוניה רעילה)",
         "tabs": [
             "🎛️ חדר בקרה חי",
-            "☀️ קירוי סולארי וייצור PV",
-            "🤖 תחזית AI מוקדמת (DO ו-TAN)",
-            "🧪 מעגל החנקן Multi-Loop",
+            "☀️ קירוי סולארי וחשמל",
+            "🤖 תחזית סיכון והתרעות",
+            "🧪 מעגל החנקן והפילטר",
         ],
         "hour_slider": "בחר שעת תפעול לבדיקה (חלון מבחן כרונולוגי)",
-        "kpi_do": "חמצן מומס (DO)",
+        "kpi_do": "חמצן מומס במים",
         "kpi_temp": "טמפרטורת מים",
-        "kpi_tan": "אמוניה כללית (KPI < 1.5)",
-        "kpi_risk": "סיכון היפוקסיה 6 ש׳ (AI)",
+        "kpi_tan": "אמוניה כללית (יעד < 1.5)",
+        "kpi_risk": "סיכון היפוקסיה (6 שעות)",
         "kpi_pv": "ייצור חשמל סולארי",
         "sat": "רוויה",
         "shade_short": "הצללה",
         "now": "כרגע",
         "decisions_title": "החלטות בקרה ביולוגית",
-        "status_label": "סטטוס",
+        "status_label": "סטטוס מערכת",
+        "severity_map": {"OK": "תקין", "INFO": "לידיעה", "WARNING": "אזהרה", "CRITICAL": "קריטי"},
         "feed_ctrl": "בקר האכלה אוטומטי",
-        "recirc_ctrl": "בקר סחרור מים Multi-Loop",
-        "chart_do_temp": "חמצן מומס (mg/L) וטמפרטורת מים (°C)",
-        "chart_tan_kpi": "אמוניה TAN (mg/L) מול יעד KPI של 1.5",
-        "solar_sub": "בריכה מקורה סולארית מול בריכה פתוחה (0%) + ייצור חשמל PV",
+        "recirc_ctrl": "בקר סחרור מים",
+        "chart_do_temp": "חמצן מומס וטמפרטורת מים לאורך 72 שעות",
+        "chart_tan_kpi": "אמוניה כללית מול יעד 1.5 מ״ג/ליטר",
+        "solar_sub": "השוואת בריכה מקורה מול בריכה פתוחה ותפוקת חשמל סולארי",
         "peak_cool": "קירור שיא במים",
         "vs_open": "מול בריכה פתוחה",
-        "ph_swing": "צמצום תנודות pH מאצות",
+        "ph_swing": "צמצום תנודות חומציות מאצות",
         "suppressed": "דיכוי פריחת אצות",
-        "pv_yield": "ייצור חשמל סולארי משוער",
+        "pv_yield": "ייצור חשמל סולארי יומי",
         "peak": "שיא",
-        "chart_temp_cmp": "טמפרטורת מים (°C): קירוי סולארי מול בריכה פתוחה",
-        "chart_pv_kw": "ייצור חשמל סולארי שעתי (kW)",
-        "ai_sub": "הערכת מודלי ML לסדרות זמן ללא דליפת מידע (Holdout כרונולוגי)",
-        "hyp_pr": "היפוקסיה 6 ש׳ PR-AUC",
-        "hyp_roc": "היפוקסיה 6 ש׳ ROC-AUC",
-        "tan_pr": "חריגת TAN >= 1.5 (6 ש׳) PR-AUC",
-        "iso_kpi": "זיהוי תקלות חיישן (IsoForest)",
-        "chart_ai_do": "חמצן בפועל DO (mg/L) בחלון המבחן",
-        "chart_ai_prob": "הסתברות סיכון היפוקסיה 6 שעות קדימה",
-        "feat_imp_title": "הפיצ׳רים המשפיעים ביותר במודל (Permutation Importance)",
-        "n_sub": "סינון ביולוגי Multi-Loop: אמוניה TAN → חנקות NO3 ו-NH3 רעילה",
-        "chart_n_top": "אמוניה TAN (mg/L) וחנקות NO3 (mg/L)",
-        "chart_n_bot": "מדד בריאות פילטר ביולוגי (יחס NO3 / TAN)",
-        "csv_upload": "העלה קובץ CSV מחיישנים (Kaggle / AquaSustain / לוג שטח)",
-        "csv_stress": "הזרקת תרחיש Stress-Test על הנתונים האמיתיים",
-        "csv_info": "העלה כל קובץ CSV עם עמודות חיישני מים (למשל `temperature`, `dissolved_oxygen`, `ph`, `ammonia`, `nitrate`) להרצת ניקוי סיבתי, חישוב NH₃ רעילה, החלטות האכלה וסחרור ו-Stress-Testing.",
-        "csv_chart_title": "נתונים שהועלו + ניקוי סיבתי וחישוב NH₃ רעילה",
+        "chart_temp_cmp": "טמפרטורת מים: קירוי סולארי מול בריכה פתוחה",
+        "chart_pv_kw": "הספק חשמל סולארי שעתי (קילוואט)",
+        "ai_sub": "ביצועי מודלי חיזוי לסדרות זמן ללא דליפת מידע",
+        "hyp_pr": "דיוק חיזוי היפוקסיה (PR-AUC)",
+        "hyp_roc": "מדד הבחנה היפוקסיה (ROC-AUC)",
+        "tan_pr": "דיוק חיזוי חריגת אמוניה (PR-AUC)",
+        "iso_kpi": "זיהוי תקלות חיישן אוטומטי",
+        "chart_ai_do": "חמצן מומס בפועל בתקופת המבחן",
+        "chart_ai_prob": "הסתברות סיכון להיפוקסיה 6 שעות מראש",
+        "feat_imp_title": "המשתנים המשפיעים ביותר על תחזית המודל",
+        "n_sub": "ביצועי מערכת הסינון הביולוגי ומעגל החנקן",
+        "chart_n_top": "אמוניה כללית וחנקות לאורך המחזור",
+        "chart_n_bot": "מדד בריאות הפילטר הביולוגי (יחס חנקות לאמוניה)",
+        "csv_upload": "העלאת קובץ מדידות חיישנים (CSV)",
+        "csv_stress": "הזרקת תקלת בדיקה על הנתונים האמיתיים",
+        "stress_opts": ["ללא תקלה", "נפילת חמצן לילית", "תקלת פילטר ביולוגי", "קפיצת חיישן"],
+        "csv_info": "העלה כל קובץ CSV עם מדידות חיישנים (טמפרטורה, חמצן, חומציות, אמוניה וחנקות) כדי להריץ ניקוי נתונים, חישוב אמוניה רעילה והמלצות האכלה וסחרור.",
+        "csv_chart_title": "נתוני החיישנים לאחר ניקוי וחישוב אמוניה רעילה",
+        "unit_kg_day": "ק״ג/יום",
+        "unit_m3_hr": "מ״ק/שעה",
     },
 }
 
-# Initialize language state (macOS-style single-click flag toggle)
+STRESS_KEY_MAP = {
+    "None": "None",
+    "ללא תקלה": "None",
+    "night_hypoxia": "night_hypoxia",
+    "נפילת חמצן לילית": "night_hypoxia",
+    "biofilter_failure": "biofilter_failure",
+    "תקלת פילטר ביולוגי": "biofilter_failure",
+    "sensor_spike": "sensor_spike",
+    "קפיצת חיישן": "sensor_spike",
+}
+
 if "lang" not in st.session_state:
     st.session_state["lang"] = "en"
 
-# Top-corner macOS-style Flag Toggle (Sidebar top + Main top corner)
+# macOS-style Flag Toggle in sidebar
 with st.sidebar:
     f_col1, f_col2 = st.columns(2)
     with f_col1:
@@ -195,23 +212,40 @@ with st.sidebar:
 lang = st.session_state["lang"]
 T = TEXT[lang]
 
-# Clean RTL CSS when Hebrew is selected (while keeping charts and numbers clean)
+# Modern Streamlit 1.38+ RTL CSS targeting exact app containers while preserving LTR Plotly charts
 if lang == "he":
     st.markdown(
         """
         <style>
-        .main .block-container { direction: rtl; text-align: right; }
-        [data-testid="stSidebar"] { direction: rtl; text-align: right; }
-        [data-testid="stMetricValue"], [data-testid="stMetricDelta"] { direction: ltr; text-align: right; }
+        [data-testid="stAppViewContainer"],
+        [data-testid="stMain"],
+        [data-testid="stMainBlockContainer"],
+        [data-testid="stSidebar"],
+        [data-testid="stSidebarContent"],
+        [data-testid="stMarkdownContainer"],
+        [data-testid="stAlert"],
+        .stTabs [role="tablist"],
+        .stTabs [role="tab"] {
+            direction: rtl !important;
+            text-align: right !important;
+        }
+        [data-testid="stMetricValue"],
+        [data-testid="stMetricDelta"] {
+            direction: ltr !important;
+            text-align: right !important;
+            justify-content: flex-end !important;
+        }
+        [data-testid="stPlotlyChart"] {
+            direction: ltr !important;
+        }
         </style>
         """,
         unsafe_allow_html=True,
     )
 
-# Compact top-right macOS-style floating flag switch inside main header
-h_main, h_flag = st.columns([11, 1.4])
+# Compact top-corner macOS-style flag switch in main header
+h_main, h_flag = st.columns([11, 1.5])
 with h_flag:
-    next_flag = "🇮🇱" if lang == "en" else "🇺🇸"
     next_label = "🇮🇱 עב" if lang == "en" else "🇺🇸 EN"
     if st.button(next_label, key="corner_flag_toggle", help="Switch Language / החלף שפה"):
         st.session_state["lang"] = "he" if lang == "en" else "en"
@@ -221,7 +255,7 @@ with h_flag:
 def style_fig(fig: go.Figure, height: int = 460) -> go.Figure:
     fig.update_layout(
         height=height,
-        margin=dict(l=20, r=20, t=42, b=20),
+        margin=dict(l=20, r=20, t=44, b=20),
         paper_bgcolor="rgba(0,0,0,0)",
         plot_bgcolor="rgba(0,0,0,0)",
         legend=dict(orientation="h", yanchor="bottom", y=1.02, xanchor="right", x=1),
@@ -295,10 +329,8 @@ thresholds = WaterQualityThresholds()
 # MODE 1: Real CSV Upload
 if mode_idx == 1:
     uploaded = st.sidebar.file_uploader(T["csv_upload"], type=["csv"])
-    stress_choice = st.sidebar.selectbox(
-        T["csv_stress"],
-        ["None", "night_hypoxia", "biofilter_failure", "sensor_spike"],
-    )
+    stress_label = st.sidebar.selectbox(T["csv_stress"], T["stress_opts"])
+    stress_choice = STRESS_KEY_MAP[stress_label]
     with h_main:
         st.title(T["csv_title"])
     if uploaded is None:
@@ -317,17 +349,18 @@ if mode_idx == 1:
     feat = engineer_features(raw)
 
     latest = feat.iloc[-1]
-    status = evaluate_pond_status(latest, thresholds)
-    decision = recommend_feeding_and_recirculation(latest, cfg, thresholds)
+    status = evaluate_pond_status(latest, thresholds, lang=lang)
+    decision = recommend_feeding_and_recirculation(latest, cfg, thresholds, lang=lang)
+    sev_display = T["severity_map"][status["severity"]]
 
     c1, c2, c3, c4 = st.columns(4)
     c1.metric(T["kpi_do"], f"{latest['do_mg_l']:.2f} mg/L", f"{latest['do_pct_sat']:.0f}% {T['sat']}")
     c2.metric(T["kpi_temp"], f"{latest['temp_c']:.1f} °C")
     c3.metric(T["kpi_tan"], f"{latest['tan_mg_l']:.2f} mg/L", f"NH3: {latest['nh3_mg_l']:.3f}")
-    c4.metric(T["feed_ctrl"], f"{decision['recommended_daily_feed_kg']:.1f} kg/d", status["severity"])
+    c4.metric(T["feed_ctrl"], f"{decision['recommended_daily_feed_kg']:.1f} {T['unit_kg_day']}", sev_display)
 
     st.subheader(T["csv_chart_title"])
-    fig_csv = make_subplots(rows=2, cols=1, shared_xaxes=True, subplot_titles=("DO (mg/L) & TAN (mg/L)", "Toxic NH3 (mg/L)"))
+    fig_csv = make_subplots(rows=2, cols=1, shared_xaxes=True, subplot_titles=("DO & TAN (mg/L)", "NH3 (mg/L)"))
     fig_csv.add_trace(go.Scatter(x=feat["timestamp"], y=feat["do_mg_l"], name="DO (mg/L)"), row=1, col=1)
     fig_csv.add_trace(go.Scatter(x=feat["timestamp"], y=feat["tan_mg_l"], name="TAN (mg/L)"), row=1, col=1)
     fig_csv.add_trace(go.Scatter(x=feat["timestamp"], y=feat["nh3_mg_l"], name="NH3 (mg/L)", line=dict(color="#ef4444")), row=2, col=1)
@@ -347,7 +380,7 @@ cfg, raw, feat, labeled, anomaly_res, ew_hypoxia, ew_tan, unshaded_feat, used_li
 weather_label = T["weather_live"] if used_live else T["weather_offline"]
 with h_main:
     st.title(T["title"])
-    st.caption(f"{T['caption_prefix']}: **{weather_label}** | {T['caption_chem']}")
+    st.caption(f"{T['caption_prefix']}: **{weather_label}** • {T['caption_chem']}")
 
 tab1, tab2, tab3, tab4 = st.tabs(T["tabs"])
 
@@ -365,17 +398,18 @@ with tab1:
     current_row = merged_tail.iloc[hour_idx]
     current_risk = float(current_row["predicted_risk_prob"])
 
-    status = evaluate_pond_status(current_row, thresholds)
+    status = evaluate_pond_status(current_row, thresholds, lang=lang)
     decision = recommend_feeding_and_recirculation(
-        current_row, cfg, thresholds, hypoxia_prob_6h=current_risk
+        current_row, cfg, thresholds, hypoxia_prob_6h=current_risk, lang=lang
     )
+    sev_display = T["severity_map"][status["severity"]]
     avg_daily_kwh = float(feat["pv_power_kw"].sum() / max(len(feat) / 24.0, 1.0))
 
     c1, c2, c3, c4, c5 = st.columns(5)
     c1.metric(T["kpi_do"], f"{current_row['do_mg_l']:.2f} mg/L", f"{current_row['do_pct_sat']:.0f}% {T['sat']}")
     c2.metric(T["kpi_temp"], f"{current_row['temp_c']:.1f} °C", f"{T['shade_short']}: {shading_pct}%")
     c3.metric(T["kpi_tan"], f"{current_row['tan_mg_l']:.2f} mg/L", f"NH3: {current_row['nh3_mg_l']:.3f}")
-    c4.metric(T["kpi_risk"], f"{current_risk * 100:.1f}%", status["severity"])
+    c4.metric(T["kpi_risk"], f"{current_risk * 100:.1f}%", sev_display)
     c5.metric(T["kpi_pv"], f"{avg_daily_kwh:.0f} kWh/d", f"{T['now']}: {current_row['pv_power_kw']:.1f} kW")
 
     col_left, col_right = st.columns([2, 1])
@@ -400,17 +434,17 @@ with tab1:
     with col_right:
         st.subheader(T["decisions_title"])
         if status["severity"] == "CRITICAL":
-            st.error(f"**{T['status_label']}: {status['severity']}**")
+            st.error(f"**{T['status_label']}: {sev_display}**")
         elif status["severity"] == "WARNING":
-            st.warning(f"**{T['status_label']}: {status['severity']}**")
+            st.warning(f"**{T['status_label']}: {sev_display}**")
         else:
-            st.success(f"**{T['status_label']}: {status['severity']}**")
+            st.success(f"**{T['status_label']}: {sev_display}**")
         for alert in status["alerts"]:
             st.write(f"- {alert}")
         st.markdown(f"**{T['feed_ctrl']}**")
-        st.info(f"**{decision['recommended_daily_feed_kg']} kg/day** ({decision['feed_multiplier_pct']}%)\n\n{decision['feed_reason']}")
+        st.info(f"**{decision['recommended_daily_feed_kg']} {T['unit_kg_day']}** ({decision['feed_multiplier_pct']}%)\n\n{decision['feed_reason']}")
         st.markdown(f"**{T['recirc_ctrl']}**")
-        st.info(f"**{decision['recommended_recirc_m3_hr']} m³/hr** ({decision['recirc_multiplier_pct']}%)\n\n{decision['recirc_reason']}")
+        st.info(f"**{decision['recommended_recirc_m3_hr']} {T['unit_m3_hr']}** ({decision['recirc_multiplier_pct']}%)\n\n{decision['recirc_reason']}")
 
 with tab2:
     st.subheader(f"{T['solar_sub']} ({shading_pct}%)")
@@ -446,7 +480,7 @@ with tab3:
     k1.metric(T["hyp_pr"], f"{em['holdout_pr_auc']:.3f}", f"Recall: {em['holdout_recall']*100:.0f}%")
     k2.metric(T["hyp_roc"], f"{em['holdout_roc_auc']:.3f}", f"Precision: {em['holdout_precision']*100:.0f}%")
     k3.metric(T["tan_pr"], f"{tm['holdout_pr_auc']:.3f}", f"Recall: {tm['holdout_recall']*100:.0f}%")
-    k4.metric(T["iso_kpi"], f"{am.get('test_recall', 0)*100:.0f}% Recall", f"Flagged: {am.get('flagged_pct', 0):.1f}%")
+    k4.metric(T["iso_kpi"], f"{am.get('test_recall', 0)*100:.0f}%", f"Flagged: {am.get('flagged_pct', 0):.1f}%")
 
     tp = ew_hypoxia["test_predictions"]
     fig_ml = make_subplots(
