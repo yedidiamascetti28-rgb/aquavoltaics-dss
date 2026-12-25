@@ -1,17 +1,25 @@
 """Unit tests for hybrid solar PV yield, real CSV adapter, external weather, and stress-testing."""
 
 import io
+from pathlib import Path
 
 import numpy as np
 import pandas as pd
 import pytest
 
 from aquavoltaics.climate_solar import estimate_solar_pv_power_kw
-from aquavoltaics.config import PondConfig
+from aquavoltaics.config import PondConfig, WaterQualityThresholds
+from aquavoltaics.controllers import (
+    evaluate_pond_status,
+    recommend_feeding_and_recirculation,
+)
 from aquavoltaics.features import create_early_warning_targets, engineer_features
 from aquavoltaics.models import train_early_warning_model
 from aquavoltaics.real_data_loader import inject_stress_test_event, load_real_pond_csv
 from aquavoltaics.simulator import simulate_multiloop_pond
+
+SAMPLE_CSV_PATH = Path(__file__).resolve().parents[1] / "data" / "sample_real_pond.csv"
+
 
 
 def test_solar_pv_yield_scales_with_irradiance_and_shading():
@@ -65,3 +73,54 @@ def test_stress_test_injection_creates_hypoxia_and_tan_breach():
 
     assert hyp["do_mg_l"].min() < 4.0
     assert bio["tan_mg_l"].max() > 1.5
+
+
+def test_sample_real_pond_csv_loads_cleans_and_drives_controllers():
+    assert SAMPLE_CSV_PATH.exists(), f"Missing sample CSV at {SAMPLE_CSV_PATH}"
+
+    raw = load_real_pond_csv(str(SAMPLE_CSV_PATH), default_salinity_ppt=2.5, shading_pct=75.0)
+    assert len(raw) == 7 * 24
+    # Confirm raw telemetry includes the realistic faults prior to causal cleaning
+    assert raw["do_mg_l"].max() > 15.0
+    assert raw["ph"].max() > 10.0
+
+    feat = engineer_features(raw)
+    assert feat["sensor_quality_flag"].sum() >= 3
+    assert feat["do_mg_l"].between(0.5, 15.0).all()
+    assert feat["ph"].between(5.5, 10.0).all()
+    assert not feat[["do_mg_l", "nh3_mg_l", "do_pct_sat", "no3_to_tan_ratio"]].isna().any().any()
+
+    cfg = PondConfig(shading_pct=75.0, salinity_ppt=2.5)
+    thresholds = WaterQualityThresholds()
+    latest = feat.iloc[-1]
+
+    for lang in ("en", "he"):
+        status = evaluate_pond_status(latest, thresholds, lang=lang)
+        decision = recommend_feeding_and_recirculation(latest, cfg, thresholds, lang=lang)
+        assert status["severity"] in {"OK", "INFO", "WARNING", "CRITICAL"}
+        assert status["alerts"]
+        assert decision["recommended_daily_feed_kg"] >= 0.0
+        assert decision["recommended_recirc_m3_hr"] > 0.0
+
+
+def test_sample_real_pond_csv_with_injected_stress_triggers_critical_control():
+    raw = load_real_pond_csv(str(SAMPLE_CSV_PATH))
+    cfg = PondConfig()
+    thresholds = WaterQualityThresholds()
+
+    hyp_feat = engineer_features(inject_stress_test_event(raw, scenario="night_hypoxia"))
+    hyp_peak = hyp_feat.loc[hyp_feat["do_mg_l"].idxmin()]
+    hyp_status = evaluate_pond_status(hyp_peak, thresholds, lang="en")
+    hyp_decision = recommend_feeding_and_recirculation(hyp_peak, cfg, thresholds, lang="en")
+    assert hyp_status["severity"] == "CRITICAL"
+    assert hyp_decision["feed_multiplier_pct"] == 0
+    assert hyp_decision["recirc_multiplier_pct"] > 100
+
+    bio_feat = engineer_features(inject_stress_test_event(raw, scenario="biofilter_failure"))
+    bio_peak = bio_feat.loc[bio_feat["tan_mg_l"].idxmax()]
+    bio_status = evaluate_pond_status(bio_peak, thresholds, lang="he")
+    bio_decision = recommend_feeding_and_recirculation(bio_peak, cfg, thresholds, lang="he")
+    assert bio_status["severity"] == "CRITICAL"
+    assert bio_decision["feed_multiplier_pct"] == 0
+    assert bio_decision["recirc_multiplier_pct"] == 140
+

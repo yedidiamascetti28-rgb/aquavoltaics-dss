@@ -8,6 +8,8 @@ import re
 import sys
 from pathlib import Path
 
+import numpy as np
+import pandas as pd
 import plotly.graph_objects as go
 from plotly.subplots import make_subplots
 import streamlit as st
@@ -15,10 +17,11 @@ import streamlit.components.v1 as components
 
 ROOT_DIR = Path(__file__).resolve().parents[1]
 SRC_DIR = ROOT_DIR / "src"
+SAMPLE_CSV_PATH = ROOT_DIR / "data" / "sample_real_pond.csv"
 if str(SRC_DIR) not in sys.path:
     sys.path.insert(0, str(SRC_DIR))
 
-from aquavoltaics.climate_solar import fetch_open_meteo_hourly
+from aquavoltaics.climate_solar import estimate_solar_pv_power_kw, fetch_open_meteo_hourly
 from aquavoltaics.config import PondConfig, WaterQualityThresholds
 from aquavoltaics.controllers import (
     evaluate_pond_status,
@@ -28,6 +31,11 @@ from aquavoltaics.features import create_early_warning_targets, engineer_feature
 from aquavoltaics.models import train_anomaly_detector, train_early_warning_model
 from aquavoltaics.real_data_loader import inject_stress_test_event, load_real_pond_csv
 from aquavoltaics.simulator import simulate_multiloop_pond
+from aquavoltaics.water_chemistry import (
+    dissolved_oxygen_saturation,
+    do_percent_saturation,
+    unionized_ammonia_mg_l,
+)
 
 st.set_page_config(
     page_title="AquaVoltaics DSS — Hybrid Multi-Loop RAS Control Center",
@@ -127,7 +135,6 @@ TEXT = {
         "chart_n_bot": "Biofilter Health Ratio (NO₃ / TAN)",
         "csv_upload": "Upload Pond Sensor CSV (Kaggle / AquaSustain / Field Log)",
         "csv_stress": "Optional Stress-Test Injection on Real Data",
-        "stress_opts": ["None", "night_hypoxia", "biofilter_failure", "sensor_spike"],
         "csv_info": (
             "Upload any CSV containing pond sensor columns "
             "(temperature, dissolved_oxygen, ph, ammonia, nitrate) "
@@ -146,6 +153,71 @@ TEXT = {
         "zoom_close": "Close",
         "zoom_hint": "Pinch to zoom • Drag to pan • Double-tap to reset",
         "zoom_default_title": "Chart View",
+        "scenario_kicker": "Live Event Simulation (Trigger Real Event)",
+        "scenarios": {
+            "baseline": "Live Baseline",
+            "heatwave_44c": "🔥 44°C Arava Heatwave",
+            "night_hypoxia_0300": "🌙 03:00 AM Oxygen Crash",
+            "biofilter_fault": "🧪 Biofilter Fault (TAN Spike)",
+        },
+        "twin_title": "Multi-Loop Farm Digital Twin (Live State)",
+        "twin_solar_title": "Solar PV Canopy",
+        "twin_solar_shade": "Shading",
+        "twin_solar_cooling": "Cooling vs. Open Pond",
+        "twin_solar_flow": "Shading & Thermal Shield",
+        "twin_pond_title": "Mullet & Macrobrachium Pond",
+        "twin_biomass_mullet": "Mullet",
+        "twin_biomass_prawn": "Prawns",
+        "twin_feeder_title": "Auto-Feeder",
+        "twin_feeder_halted": "HALTED",
+        "twin_feeder_throttled": "THROTTLED",
+        "twin_feeder_active": "ACTIVE",
+        "twin_feeder_flow": "Feed Dosing",
+        "twin_feeder_stopped": "Feed Paused",
+        "twin_bio_title": "Biofilter & Aquaponics Loop",
+        "twin_bio_ratio": "Filter Health (NO₃ / TAN)",
+        "twin_bio_nitrate": "Nitrate NO₃",
+        "twin_bio_nominal": "Nominal Flow",
+        "twin_bio_boost": "Boosted Recirculation",
+        "twin_bio_max": "Max Stripping Boost",
+        "twin_bio_flow_lbl": "TAN → Biofilter / Clean Return",
+        "wa_header": "AquaVoltaics Sentinel · 6h Early Warning",
+        "wa_badge": "WhatsApp Alert Simulation",
+        "wa_lead": "Sent 6h ahead of critical threshold",
+        "wa_sev_critical": "🚨 CRITICAL FIELD ALERT",
+        "wa_sev_warning": "⚠️ PREVENTIVE FIELD WARNING",
+        "wa_actions_title": "Immediate Field Actions:",
+        "wa_act_halt_feed": "Halt auto-feeder immediately (0% ration) — preventing {saved} kg waste & ammonia spike.",
+        "wa_act_reduce_feed": "Cut auto-feeder ration to {pct} ({feed} kg/day) — saving {saved} kg during stress.",
+        "wa_act_keep_feed": "Maintain reduced monitoring on feeding ({feed} kg/day, {pct}).",
+        "wa_act_recirc_boost": "Boost Multi-Loop recirculation to {pct} ({flow} m³/hr) to strip TAN through biofilter & aquaponics.",
+        "wa_act_recirc_nom": "Keep Multi-Loop recirculation at {flow} m³/hr ({pct}) and inspect loop valves.",
+        "wa_act_aeration": "Activate backup paddlewheel aerators / emergency O₂ diffusers immediately (6h hypoxia risk: {risk}).",
+        "wa_act_thermal": "Confirm solar canopy shading ({shade}) and increase deep-water mixing to curb heat stress.",
+        "wa_act_biofilter": "Inspect aerobic biofilter blowers and divert peak nitrogen load to aquaponic plant beds.",
+        "impact_title": "Operational & Economic Impact (With DSS vs. Without DSS)",
+        "impact_pv_title": "Est. Solar PV Generation",
+        "impact_pv_sub": "With canopy vs. 0 kWh/d in open pond",
+        "impact_pv_mo": "Monthly est.",
+        "impact_feed_title": "Feed Saved During Stress",
+        "impact_feed_sub": "Prevented water pollution across {days}-day run",
+        "impact_feed_now": "Current event saving",
+        "impact_bio_title": "Biomass Protected Early",
+        "impact_bio_sub": "6h early warning before mortality threshold",
+        "impact_bio_vs": "vs. 0h reactive alert without AI",
+        "impact_notice": "Simulation Notice: All operational & yield figures are transparently calculated from the open-source physical simulator, Open-Meteo solar irradiance model, and biological controller rules (simulation estimates only — zero proprietary farm data).",
+        "load_sample_btn": "🧪 Load Sample Pond Telemetry",
+        "csv_sample_badge": "Loaded built-in 7-day field sample (168 hourly readings · 3 sensor faults)",
+        "csv_upload_badge": "Loaded uploaded CSV ({rows} hourly rows)",
+        "csv_cleaned_badge": "Causal pipeline repaired {n} faulty sensor readings (ffill only, zero future leakage)",
+        "csv_hour_slider": "Inspect Telemetry Hour",
+        "csv_trace_repair": "Causal Cleaning (ffill)",
+        "stress_labels": {
+            "None": "None",
+            "night_hypoxia": "night_hypoxia",
+            "biofilter_failure": "biofilter_failure",
+            "sensor_spike": "sensor_spike",
+        },
     },
     "he": {
         "title": "🐟 אקווה-וולטאיקס — מערכת בקרה וחיזוי לבריכות סולאריות",
@@ -214,7 +286,6 @@ TEXT = {
         "chart_n_bot": f"מדד בריאות הפילטר הביולוגי {ltr('(NO₃ / TAN)')}",
         "csv_upload": f"העלאת קובץ מדידות חיישנים {ltr('(CSV)')}",
         "csv_stress": "הזרקת תקלת בדיקה על הנתונים האמיתיים",
-        "stress_opts": ["ללא תקלה", "נפילת חמצן לילית", "תקלת פילטר ביולוגי", "קפיצת חיישן"],
         "csv_info": (
             f"העלה כל קובץ {ltr('CSV')} עם מדידות חיישנים "
             "(טמפרטורה, חמצן, חומציות, אמוניה וחנקות) כדי להריץ ניקוי נתונים סיבתי, "
@@ -233,22 +304,102 @@ TEXT = {
         "zoom_close": "סגור",
         "zoom_hint": "צביטה ב-2 אצבעות לזום • גרירה להזזה • לחיצה כפולה לאיפוס",
         "zoom_default_title": "תצוגת גרף מוגדלת",
+        "scenario_kicker": "הפעלת תרחיש אמת בזמן אמת",
+        "scenarios": {
+            "baseline": "מצב שגרה (חי)",
+            "heatwave_44c": f"🔥 גל חום {ltr('44°C')} בערבה",
+            "night_hypoxia_0300": f"🌙 נפילת חמצן ב-{ltr('03:00')} בלילה",
+            "biofilter_fault": f"🧪 תקלת ביו-פילטר (עליית {ltr('TAN')})",
+        },
+        "twin_title": f"מפת חווה חיה — תאום דיגיטלי {ltr('(Multi-Loop)')}",
+        "twin_solar_title": "קירוי סולארי דו-שימושי",
+        "twin_solar_shade": "הצללה",
+        "twin_solar_cooling": "קירור מים מול בריכה פתוחה",
+        "twin_solar_flow": "הצללה והגנה תרמית",
+        "twin_pond_title": "בריכת בורי ומקרוברכיום",
+        "twin_biomass_mullet": "בורי",
+        "twin_biomass_prawn": "מקרוברכיום",
+        "twin_feeder_title": "מאכיל אוטומטי",
+        "twin_feeder_halted": "עצירה מלאה",
+        "twin_feeder_throttled": "הפחתת מינון",
+        "twin_feeder_active": "האכלה תקינה",
+        "twin_feeder_flow": "הזנת מזון",
+        "twin_feeder_stopped": "האכלה מושהית",
+        "twin_bio_title": "לולאת סינון ביולוגי ואקוופוניקה",
+        "twin_bio_ratio": f"יחס בריאות פילטר {ltr('(NO₃ / TAN)')}",
+        "twin_bio_nitrate": f"חנקות {ltr('NO₃')}",
+        "twin_bio_nominal": "סחרור תקין",
+        "twin_bio_boost": "הגברת סחרור",
+        "twin_bio_max": "הגברת שיא",
+        "twin_bio_flow_lbl": f"ניקוי {ltr('TAN')} והחזרת מים מטופלים",
+        "wa_header": f"התראת {ltr('AquaVoltaics')} · {ltr('6')} שעות מראש",
+        "wa_badge": f"הדמיית התראת {ltr('WhatsApp')}",
+        "wa_lead": f"נשלח {ltr('6')} שעות לפני חציית סף קריטי",
+        "wa_sev_critical": "🚨 התראה קריטית למנהל החווה",
+        "wa_sev_warning": "⚠️ התראת מנע מוקדמת לשטח",
+        "wa_actions_title": "הנחיות ביצוע מיידיות לשטח:",
+        "wa_act_halt_feed": f"עצור האכלה אוטומטית מיידית ({ltr('0%')}) — נחסכים {{saved}} ק״ג מזון וזיהום אמוניה.",
+        "wa_act_reduce_feed": "הפחת מינון האכלה ל-{pct} ({feed} ק״ג/יום) — חיסכון של {saved} ק״ג בזמן עקה.",
+        "wa_act_keep_feed": "המשך מעקב צמוד אחר ההאכלה ({feed} ק״ג/יום, {pct}).",
+        "wa_act_recirc_boost": f"העלה סחרור {ltr('Multi-Loop')} ל-{{pct}} ({{flow}} מ״ק/שעה) להאצת סינון {ltr('TAN')} ואקוופוניקה.",
+        "wa_act_recirc_nom": f"שמור על סחרור {ltr('Multi-Loop')} של {{flow}} מ״ק/שעה ({{pct}}) ובדוק תקינות זרימה.",
+        "wa_act_aeration": "הפעל אוורור חירום ומפוחי חמצן מיידית (סיכון היפוקסיה צפוי: {risk}).",
+        "wa_act_thermal": "וודא הצללה סולארית מלאה ({shade}) והגבר ערבול מים עמוקים לקירור.",
+        "wa_act_biofilter": "בדוק אוורור בביו-פילטר האירובי והסט עומס חנקן לערוגות האקוופוניקה.",
+        "impact_title": "תועלת תפעולית וכלכלית (עם המערכת מול בלי המערכת)",
+        "impact_pv_title": "ייצור חשמל סולארי משוער",
+        "impact_pv_sub": f"עם קירוי סולארי מול {ltr('0 kWh/d')} בבריכה פתוחה",
+        "impact_pv_mo": "אומדן חודשי",
+        "impact_feed_title": "מזון שנחסך בזמן עקה",
+        "impact_feed_sub": "נמנע בזבוז וזיהום מים לאורך {days} ימי הרצה",
+        "impact_feed_now": "חיסכון במצב הנוכחי",
+        "impact_bio_title": "ביומסה מוגנת ממצוקה",
+        "impact_bio_sub": f"התראה מוקדמת של {ltr('6')} שעות לפני סף תמותה",
+        "impact_bio_vs": f"מול {ltr('0')} שעות (תגובה מאוחרת) בלי המערכת",
+        "impact_notice": f"הערת שקיפות: כל המדדים מחושבים ישירות ממודל הפיזיקה הפתוח, נתוני קרינה של {ltr('Open-Meteo')} וחוקי הבקר (הערכת סימולציה שקופה בלבד, ללא מידע מסחרי או קנייני).",
+        "load_sample_btn": "🧪 טען נתוני בריכה לדוגמה",
+        "csv_sample_badge": f"נטען קובץ שטח לדוגמה ({ltr('7')} ימים · {ltr('168')} מדידות שעתיות · {ltr('3')} תקלות חיישן)",
+        "csv_upload_badge": "נטען קובץ שהועלה ({rows} שורות שעתיות)",
+        "csv_cleaned_badge": f"מנוע הניקוי הסיבתי תיקן {{n}} קריאות חיישן תקולות ({ltr('ffill')} בלבד, ללא דליפת עתיד)",
+        "csv_hour_slider": "בחר שעה לבדיקה בנתונים",
+        "csv_trace_repair": f"תיקון סיבתי {ltr('(ffill)')}",
+        "stress_labels": {
+            "None": "ללא תקלה",
+            "night_hypoxia": "נפילת חמצן לילית",
+            "biofilter_failure": "תקלת פילטר ביולוגי",
+            "sensor_spike": "קפיצת חיישן",
+        },
     },
-}
-
-STRESS_KEY_MAP = {
-    "None": "None",
-    "ללא תקלה": "None",
-    "night_hypoxia": "night_hypoxia",
-    "נפילת חמצן לילית": "night_hypoxia",
-    "biofilter_failure": "biofilter_failure",
-    "תקלת פילטר ביולוגי": "biofilter_failure",
-    "sensor_spike": "sensor_spike",
-    "קפיצת חיישן": "sensor_spike",
 }
 
 if "lang" not in st.session_state:
     st.session_state["lang"] = "en"
+
+_PERSIST_DEFAULTS = {
+    "mode_idx": 0,
+    "shading_pct": 75,
+    "salinity_ppt": 2.5,
+    "mullet_kg": 2500,
+    "prawn_kg": 350,
+    "days": 60,
+    "inject_events": True,
+    "csv_stress": "None",
+}
+for _pk, _pv in _PERSIST_DEFAULTS.items():
+    st.session_state.setdefault(f"_{_pk}", _pv)
+
+
+def switch_language(next_lang: str) -> None:
+    """Persist sidebar/control selections across EN <-> HE language reruns."""
+    cur_lang = st.session_state.get("lang", "en")
+    for _pk in _PERSIST_DEFAULTS:
+        cur_wkey = f"w_{_pk}_{cur_lang}"
+        if cur_wkey in st.session_state:
+            st.session_state[f"_{_pk}"] = st.session_state[cur_wkey]
+        st.session_state.pop(f"w_{_pk}_{next_lang}", None)
+    st.session_state["lang"] = next_lang
+    st.rerun()
+
 
 # macOS-style compact segmented language toggle in sidebar
 with st.sidebar:
@@ -261,8 +412,7 @@ with st.sidebar:
                 use_container_width=True,
                 type="primary" if st.session_state["lang"] == "en" else "secondary",
             ):
-                st.session_state["lang"] = "en"
-                st.rerun()
+                switch_language("en")
         with f_col2:
             if st.button(
                 "🇮🇱 עב",
@@ -270,8 +420,7 @@ with st.sidebar:
                 use_container_width=True,
                 type="primary" if st.session_state["lang"] == "he" else "secondary",
             ):
-                st.session_state["lang"] = "he"
-                st.rerun()
+                switch_language("he")
 
 lang = st.session_state["lang"]
 is_he = lang == "he"
@@ -302,7 +451,13 @@ def inject_global_styles(rtl_mode: bool) -> None:
         .av-title-block,
         .av-status-banner,
         .av-alert-list,
-        .av-decision-card {
+        .av-decision-card,
+        .av-scenario-kicker,
+        .av-twin-shell,
+        .av-wa-shell,
+        .av-impact-shell,
+        .av-impact-notice,
+        .av-csv-banner {
             direction: rtl !important;
             text-align: right !important;
         }
@@ -323,7 +478,11 @@ def inject_global_styles(rtl_mode: bool) -> None:
         [data-baseweb="slider"] {
             direction: ltr !important;
         }
-        .st-key-av_sticky_header [data-testid="stHorizontalBlock"] {
+        .st-key-av_sticky_header [data-testid="stHorizontalBlock"],
+        .st-key-av_scenario_pills [data-testid="stHorizontalBlock"] {
+            direction: rtl !important;
+        }
+        .st-key-av_scenario_pills button {
             direction: rtl !important;
         }
         .st-key-av_sidebar_lang [data-testid="stHorizontalBlock"] {
@@ -352,9 +511,19 @@ def inject_global_styles(rtl_mode: bool) -> None:
         .av-status-banner,
         .av-alert-list,
         .av-decision-card,
-        .st-key-av_sticky_header [data-testid="stHorizontalBlock"] {
+        .av-scenario-kicker,
+        .av-twin-shell,
+        .av-wa-shell,
+        .av-impact-shell,
+        .av-impact-notice,
+        .av-csv-banner,
+        .st-key-av_sticky_header [data-testid="stHorizontalBlock"],
+        .st-key-av_scenario_pills [data-testid="stHorizontalBlock"] {
             direction: ltr !important;
             text-align: left !important;
+        }
+        .st-key-av_scenario_pills button {
+            direction: ltr !important;
         }
         [data-testid="stMetricLabel"],
         [data-testid="stMetricValue"],
@@ -963,6 +1132,617 @@ def inject_global_styles(rtl_mode: bool) -> None:
             .js-plotly-plot .annotation-text {{
                 font-size: 11px !important;
             }}
+        }}
+
+        /* Scenario Quick-Trigger Pills */
+        .av-scenario-kicker {{
+            font-size: 0.8rem;
+            font-weight: 700;
+            letter-spacing: 0.01em;
+            opacity: 0.84;
+            margin: 0.12rem 0 0.38rem 0;
+        }}
+        .st-key-av_scenario_pills [data-testid="stHorizontalBlock"] {{
+            gap: 0.45rem !important;
+            margin-bottom: 0.55rem !important;
+        }}
+        .st-key-av_scenario_pills button {{
+            border-radius: 999px !important;
+            min-height: 2.38rem !important;
+            padding: 0.34rem 0.68rem !important;
+            font-size: 0.82rem !important;
+            font-weight: 600 !important;
+            line-height: 1.25 !important;
+            white-space: normal !important;
+            text-align: center !important;
+            border: 1px solid var(--av-border) !important;
+            transition: transform 0.14s ease, box-shadow 0.16s ease !important;
+        }}
+        .st-key-av_scenario_pills button[kind="primary"] {{
+            box-shadow: 0 3px 12px rgba(245, 158, 11, 0.24) !important;
+        }}
+        @media (min-width: 768px) and (max-width: 1024px) {{
+            .st-key-av_scenario_pills button {{
+                font-size: 0.77rem !important;
+                padding: 0.32rem 0.46rem !important;
+                min-height: 2.55rem !important;
+            }}
+        }}
+        @media (max-width: 767px) {{
+            .st-key-av_scenario_pills [data-testid="stHorizontalBlock"] {{
+                display: grid !important;
+                grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+                gap: 0.42rem !important;
+            }}
+            .st-key-av_scenario_pills [data-testid="stHorizontalBlock"] > [data-testid="stColumn"] {{
+                width: 100% !important;
+                min-width: 0 !important;
+                flex: unset !important;
+            }}
+            .st-key-av_scenario_pills button {{
+                font-size: 0.77rem !important;
+                min-height: 2.55rem !important;
+                padding: 0.34rem 0.45rem !important;
+            }}
+        }}
+
+        /* Visual Multi-Loop Digital Twin */
+        @keyframes av-flow-ltr {{
+            0% {{ transform: translateX(-6px); opacity: 0.35; }}
+            50% {{ opacity: 1; }}
+            100% {{ transform: translateX(6px); opacity: 0.35; }}
+        }}
+        @keyframes av-flow-rtl {{
+            0% {{ transform: translateX(6px); opacity: 0.35; }}
+            50% {{ opacity: 1; }}
+            100% {{ transform: translateX(-6px); opacity: 0.35; }}
+        }}
+        @keyframes av-flow-down {{
+            0% {{ transform: translateY(-4px); opacity: 0.35; }}
+            50% {{ opacity: 1; }}
+            100% {{ transform: translateY(4px); opacity: 0.35; }}
+        }}
+        @keyframes av-flow-up {{
+            0% {{ transform: translateY(4px); opacity: 0.35; }}
+            50% {{ opacity: 1; }}
+            100% {{ transform: translateY(-4px); opacity: 0.35; }}
+        }}
+        @keyframes av-critical-pulse {{
+            0%, 100% {{ box-shadow: 0 0 0 0 rgba(239, 68, 68, 0.32); }}
+            50% {{ box-shadow: 0 0 0 7px rgba(239, 68, 68, 0.06); }}
+        }}
+        .av-twin-shell {{
+            background: linear-gradient(155deg, rgba(14, 165, 233, 0.07), rgba(16, 185, 129, 0.05));
+            border: 1px solid var(--av-border);
+            border-radius: 18px;
+            padding: 0.88rem 0.95rem 0.95rem 0.95rem;
+            margin: 0.25rem 0 0.85rem 0;
+            box-sizing: border-box;
+        }}
+        .av-twin-head {{
+            display: flex;
+            flex-wrap: wrap;
+            align-items: center;
+            justify-content: space-between;
+            gap: 0.5rem;
+            margin-bottom: 0.72rem;
+        }}
+        .av-twin-title {{
+            font-size: 0.96rem;
+            font-weight: 700;
+            line-height: 1.3;
+        }}
+        .av-twin-pill {{
+            display: inline-flex;
+            align-items: center;
+            gap: 0.35rem;
+            padding: 0.2rem 0.58rem;
+            border-radius: 999px;
+            font-size: 0.74rem;
+            font-weight: 700;
+            white-space: nowrap;
+            border: 1px solid transparent;
+        }}
+        .av-pill-ok {{
+            background: rgba(16, 185, 129, 0.16);
+            border-color: rgba(16, 185, 129, 0.42);
+            color: #10b981;
+        }}
+        .av-pill-info {{
+            background: rgba(56, 189, 248, 0.16);
+            border-color: rgba(56, 189, 248, 0.42);
+            color: #38bdf8;
+        }}
+        .av-pill-warning {{
+            background: rgba(245, 158, 11, 0.18);
+            border-color: rgba(245, 158, 11, 0.45);
+            color: #f59e0b;
+        }}
+        .av-pill-critical {{
+            background: rgba(239, 68, 68, 0.20);
+            border-color: rgba(239, 68, 68, 0.50);
+            color: #ef4444;
+        }}
+        .av-twin-canopy-wrap {{
+            max-width: 580px;
+            margin: 0 auto;
+        }}
+        .av-twin-node {{
+            background: var(--av-surface);
+            border: 1px solid var(--av-border);
+            border-radius: 15px;
+            padding: 0.72rem 0.82rem;
+            box-sizing: border-box;
+        }}
+        .av-node-solar {{
+            background: linear-gradient(135deg, rgba(245, 158, 11, 0.12), rgba(251, 191, 36, 0.05));
+            border-color: rgba(245, 158, 11, 0.38);
+        }}
+        .av-node-feeder {{
+            background: linear-gradient(135deg, rgba(56, 189, 248, 0.08), rgba(148, 163, 184, 0.05));
+            border-color: rgba(56, 189, 248, 0.30);
+        }}
+        .av-node-bio {{
+            background: linear-gradient(135deg, rgba(16, 185, 129, 0.10), rgba(6, 182, 212, 0.06));
+            border-color: rgba(16, 185, 129, 0.34);
+        }}
+        .av-node-bio.av-bio-boosted {{
+            border-color: rgba(56, 189, 248, 0.65);
+            box-shadow: 0 0 0 1px rgba(56, 189, 248, 0.22);
+        }}
+        .av-node-pond {{
+            border-width: 2px;
+            transition: border-color 0.25s ease, background 0.25s ease;
+        }}
+        .av-pond-ok,
+        .av-pond-info {{
+            background: linear-gradient(160deg, rgba(16, 185, 129, 0.16), rgba(14, 165, 233, 0.14));
+            border-color: rgba(20, 184, 166, 0.65);
+        }}
+        .av-pond-warning {{
+            background: linear-gradient(160deg, rgba(245, 158, 11, 0.19), rgba(234, 88, 12, 0.10));
+            border-color: rgba(245, 158, 11, 0.78);
+        }}
+        .av-pond-critical {{
+            background: linear-gradient(160deg, rgba(239, 68, 68, 0.22), rgba(220, 38, 38, 0.10));
+            border-color: rgba(239, 68, 68, 0.85);
+            animation: av-critical-pulse 1.8s ease-in-out infinite;
+        }}
+        .av-node-hdr {{
+            display: flex;
+            flex-wrap: wrap;
+            align-items: center;
+            justify-content: space-between;
+            gap: 0.32rem;
+            margin-bottom: 0.44rem;
+        }}
+        .av-node-title {{
+            font-size: 0.86rem;
+            font-weight: 700;
+            line-height: 1.3;
+        }}
+        .av-node-sub {{
+            font-size: 0.76rem;
+            opacity: 0.82;
+            margin-bottom: 0.45rem;
+        }}
+        .av-solar-stats {{
+            display: grid;
+            grid-template-columns: repeat(3, minmax(0, 1fr));
+            gap: 0.45rem;
+        }}
+        .av-pond-stats {{
+            display: grid;
+            grid-template-columns: repeat(2, minmax(0, 1fr));
+            gap: 0.42rem;
+        }}
+        .av-mini-stat {{
+            background: rgba(15, 23, 42, 0.12);
+            border: 1px solid rgba(148, 163, 184, 0.18);
+            border-radius: 10px;
+            padding: 0.36rem 0.48rem;
+            min-width: 0;
+        }}
+        .av-mini-lbl {{
+            font-size: 0.71rem;
+            opacity: 0.78;
+            line-height: 1.25;
+            margin-bottom: 0.12rem;
+        }}
+        .av-mini-val {{
+            font-size: 0.93rem;
+            font-weight: 700;
+            line-height: 1.25;
+        }}
+        .av-node-main-val {{
+            font-size: 1.1rem;
+            font-weight: 700;
+            line-height: 1.3;
+            margin-bottom: 0.34rem;
+        }}
+        .av-node-kv {{
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 0.4rem;
+            font-size: 0.8rem;
+            padding: 0.2rem 0;
+            border-top: 1px dashed rgba(148, 163, 184, 0.22);
+        }}
+        .av-pipe-vert {{
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            gap: 0.12rem;
+            padding: 0.24rem 0;
+            font-size: 0.74rem;
+            font-weight: 600;
+        }}
+        .av-pipe-chevrons-down {{
+            display: inline-block;
+            color: #f59e0b;
+            font-size: 0.84rem;
+            letter-spacing: 0.16em;
+            animation: av-flow-down 1.6s linear infinite;
+        }}
+        .av-pipe-pill {{
+            background: rgba(148, 163, 184, 0.13);
+            border: 1px solid var(--av-border);
+            border-radius: 999px;
+            padding: 0.12rem 0.55rem;
+            font-size: 0.71rem;
+            opacity: 0.88;
+            white-space: nowrap;
+        }}
+        .av-twin-loop-row {{
+            display: grid;
+            grid-template-columns: minmax(0, 0.88fr) minmax(44px, 0.26fr) minmax(0, 1.32fr) minmax(44px, 0.26fr) minmax(0, 0.94fr);
+            gap: 0.4rem;
+            align-items: stretch;
+        }}
+        .av-pipe-conn {{
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            gap: 0.28rem;
+            padding: 0.25rem 0.1rem;
+            text-align: center;
+        }}
+        .av-pipe-track {{
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            width: 100%;
+            min-height: 1.55rem;
+            border-radius: 999px;
+            border: 1px solid rgba(56, 189, 248, 0.35);
+            background: rgba(56, 189, 248, 0.10);
+            padding: 0.14rem 0.32rem;
+            box-sizing: border-box;
+            overflow: hidden;
+        }}
+        .av-pipe-track.av-pipe-stopped {{
+            border-style: dashed;
+            border-color: rgba(239, 68, 68, 0.48);
+            background: rgba(239, 68, 68, 0.10);
+            color: #ef4444;
+        }}
+        .av-pipe-track.av-pipe-boosted {{
+            border-color: rgba(16, 185, 129, 0.78);
+            background: rgba(16, 185, 129, 0.20);
+            box-shadow: 0 0 10px rgba(16, 185, 129, 0.28);
+        }}
+        .av-flow-glyph {{
+            display: inline-block;
+            font-size: 0.82rem;
+            font-weight: 700;
+            letter-spacing: 0.14em;
+            white-space: nowrap;
+            color: #38bdf8;
+            animation-duration: var(--av-flow-dur, 1.8s);
+            animation-timing-function: linear;
+            animation-iteration-count: infinite;
+        }}
+        .av-pipe-boosted .av-flow-glyph {{
+            color: #10b981;
+        }}
+        .av-flow-in-ltr {{ animation-name: av-flow-ltr; }}
+        .av-flow-in-rtl {{ animation-name: av-flow-rtl; }}
+        .av-flow-out-ltr {{ animation-name: av-flow-rtl; }}
+        .av-flow-out-rtl {{ animation-name: av-flow-ltr; }}
+        .av-flow-down {{ animation-name: av-flow-down; }}
+        .av-flow-up {{ animation-name: av-flow-up; }}
+        .av-pipe-caption {{
+            font-size: 0.68rem;
+            opacity: 0.78;
+            line-height: 1.25;
+        }}
+        .av-arrow-mobile {{
+            display: none;
+        }}
+        @media (min-width: 768px) and (max-width: 1024px) {{
+            .av-twin-shell {{
+                padding: 0.74rem 0.72rem;
+            }}
+            .av-twin-loop-row {{
+                grid-template-columns: minmax(0, 0.84fr) minmax(56px, 0.28fr) minmax(0, 1.3fr) minmax(56px, 0.28fr) minmax(0, 0.88fr);
+                gap: 0.28rem;
+            }}
+            .av-twin-node {{
+                padding: 0.56rem 0.58rem;
+            }}
+            .av-pipe-track {{
+                padding: 0.1rem 0.2rem;
+                min-height: 1.45rem;
+            }}
+            .av-flow-glyph {{
+                font-size: 0.72rem;
+                letter-spacing: 0.05em;
+            }}
+            .av-mini-val {{
+                font-size: 0.84rem;
+            }}
+            .av-node-main-val {{
+                font-size: 0.96rem;
+            }}
+        }}
+        @media (max-width: 767px) {{
+            .av-twin-shell {{
+                padding: 0.72rem 0.62rem 0.78rem 0.62rem;
+                border-radius: 16px;
+            }}
+            .av-twin-loop-row {{
+                grid-template-columns: repeat(2, minmax(0, 1fr));
+                gap: 0.34rem 0.44rem;
+                align-items: stretch;
+            }}
+            .av-node-pond {{
+                grid-column: 1 / -1;
+                grid-row: 1;
+            }}
+            .av-pipe-feeder {{
+                grid-column: 1;
+                grid-row: 2;
+            }}
+            .av-pipe-bio {{
+                grid-column: 2;
+                grid-row: 2;
+            }}
+            .av-node-feeder {{
+                grid-column: 1;
+                grid-row: 3;
+            }}
+            .av-node-bio {{
+                grid-column: 2;
+                grid-row: 3;
+            }}
+            .av-arrow-desktop {{
+                display: none;
+            }}
+            .av-arrow-mobile {{
+                display: inline-flex;
+                gap: 0.35rem;
+                align-items: center;
+                justify-content: center;
+            }}
+            .av-pipe-conn {{
+                padding: 0.08rem 0;
+            }}
+            .av-pipe-track {{
+                width: 100%;
+                max-width: 7.4rem;
+                padding: 0.12rem 0.42rem;
+            }}
+            .av-twin-node {{
+                padding: 0.56rem 0.58rem;
+            }}
+            .av-node-title {{
+                font-size: 0.8rem;
+            }}
+            .av-node-main-val {{
+                font-size: 0.96rem;
+            }}
+            .av-node-kv {{
+                font-size: 0.74rem;
+            }}
+            .av-solar-stats {{
+                grid-template-columns: repeat(3, minmax(0, 1fr));
+                gap: 0.32rem;
+            }}
+            .av-mini-stat {{
+                padding: 0.32rem 0.36rem;
+            }}
+            .av-mini-val {{
+                font-size: 0.82rem;
+            }}
+        }}
+
+        /* WhatsApp Farm Manager Alert Card */
+        .av-wa-shell {{
+            border-radius: 16px;
+            overflow: hidden;
+            border: 1px solid rgba(16, 185, 129, 0.38);
+            margin: 0.55rem 0 0.85rem 0;
+            box-shadow: 0 4px 16px rgba(2, 44, 34, 0.18);
+        }}
+        .av-wa-topbar {{
+            background: linear-gradient(90deg, #075e54, #0d7a6c);
+            color: #ffffff;
+            padding: 0.58rem 0.88rem;
+            display: flex;
+            flex-wrap: wrap;
+            align-items: center;
+            justify-content: space-between;
+            gap: 0.45rem;
+        }}
+        .av-wa-brand {{
+            display: flex;
+            align-items: center;
+            gap: 0.5rem;
+            font-weight: 700;
+            font-size: 0.88rem;
+        }}
+        .av-wa-avatar {{
+            width: 1.75rem;
+            height: 1.75rem;
+            border-radius: 999px;
+            background: rgba(255, 255, 255, 0.20);
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 0.95rem;
+            flex-shrink: 0;
+        }}
+        .av-wa-tag {{
+            font-size: 0.72rem;
+            font-weight: 600;
+            padding: 0.16rem 0.56rem;
+            border-radius: 999px;
+            background: rgba(255, 255, 255, 0.18);
+            color: #ecfdf5;
+            white-space: nowrap;
+        }}
+        .av-wa-canvas {{
+            background: #0d1f1d;
+            padding: 0.78rem 0.85rem;
+        }}
+        .av-wa-bubble {{
+            background: #143d35;
+            color: #f1f5f9;
+            border: 1px solid rgba(52, 211, 153, 0.28);
+            border-radius: 14px;
+            padding: 0.76rem 0.88rem;
+            max-width: 820px;
+        }}
+        .av-wa-headline {{
+            font-size: 0.92rem;
+            font-weight: 700;
+            margin-bottom: 0.42rem;
+            color: #fde68a;
+        }}
+        .av-wa-headline.av-wa-crit {{
+            color: #fca5a5;
+        }}
+        .av-wa-metrics {{
+            display: flex;
+            flex-wrap: wrap;
+            gap: 0.36rem;
+            margin-bottom: 0.55rem;
+        }}
+        .av-wa-chip {{
+            background: rgba(15, 23, 42, 0.36);
+            border: 1px solid rgba(148, 163, 184, 0.26);
+            border-radius: 8px;
+            padding: 0.18rem 0.48rem;
+            font-size: 0.76rem;
+            font-weight: 600;
+            color: #e2e8f0;
+        }}
+        .av-wa-act-hdr {{
+            font-size: 0.82rem;
+            font-weight: 700;
+            margin-bottom: 0.28rem;
+            color: #a7f3d0;
+        }}
+        .av-wa-list {{
+            margin: 0 0 0.48rem 0;
+            padding-inline-start: 1.2rem;
+            font-size: 0.85rem;
+            line-height: 1.52;
+            color: #f8fafc;
+        }}
+        .av-wa-list li {{
+            margin-bottom: 0.2rem;
+        }}
+        .av-wa-foot {{
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 0.5rem;
+            font-size: 0.73rem;
+            color: #99f6e4;
+            opacity: 0.88;
+        }}
+
+        /* Operational & Economic Value Row */
+        .av-impact-shell {{
+            margin-top: 0.55rem;
+            margin-bottom: 0.65rem;
+        }}
+        .av-impact-title {{
+            font-size: 0.98rem;
+            font-weight: 700;
+            margin: 0.25rem 0 0.55rem 0;
+        }}
+        .av-impact-grid {{
+            display: grid;
+            grid-template-columns: repeat(3, minmax(0, 1fr));
+            gap: 0.68rem;
+        }}
+        .av-impact-card {{
+            background: var(--av-surface);
+            border: 1px solid var(--av-border);
+            border-radius: 15px;
+            padding: 0.78rem 0.88rem;
+            box-sizing: border-box;
+        }}
+        .av-impact-kicker {{
+            font-size: 0.79rem;
+            font-weight: 600;
+            opacity: 0.82;
+            margin-bottom: 0.26rem;
+        }}
+        .av-impact-val {{
+            font-size: 1.3rem;
+            font-weight: 700;
+            line-height: 1.25;
+            margin-bottom: 0.22rem;
+        }}
+        .av-impact-meta {{
+            font-size: 0.79rem;
+            line-height: 1.42;
+            opacity: 0.88;
+        }}
+        .av-impact-notice {{
+            margin-top: 0.52rem;
+            padding: 0.55rem 0.78rem;
+            border-radius: 12px;
+            background: var(--av-surface);
+            border: 1px dashed var(--av-border);
+            font-size: 0.78rem;
+            line-height: 1.5;
+            opacity: 0.84;
+        }}
+        @media (max-width: 767px) {{
+            .av-impact-grid {{
+                grid-template-columns: repeat(2, minmax(0, 1fr));
+                gap: 0.52rem;
+            }}
+            .av-impact-card:last-child:nth-child(odd) {{
+                grid-column: 1 / -1;
+            }}
+            .av-impact-card {{
+                padding: 0.62rem 0.72rem;
+            }}
+            .av-impact-val {{
+                font-size: 1.12rem;
+            }}
+            .av-impact-meta {{
+                font-size: 0.74rem;
+            }}
+        }}
+
+        /* CSV Sample Telemetry Banner */
+        .av-csv-banner {{
+            background: rgba(14, 165, 233, 0.10);
+            border: 1px solid rgba(56, 189, 248, 0.34);
+            border-radius: 13px;
+            padding: 0.56rem 0.82rem;
+            font-size: 0.84rem;
+            line-height: 1.48;
+            margin: 0.25rem 0 0.65rem 0;
         }}
 
         {direction_css}
@@ -1578,8 +2358,7 @@ def render_sticky_header(title_text: str) -> None:
         with h_flag:
             next_label = "🇮🇱 עב" if lang == "en" else "🇺🇸 EN"
             if st.button(next_label, key="corner_flag_toggle", help="Switch Language / החלף שפה"):
-                st.session_state["lang"] = "he" if lang == "en" else "en"
-                st.rerun()
+                switch_language("he" if lang == "en" else "en")
 
 
 def render_decisions_panel(status: dict, decision: dict, sev_display: str) -> None:
@@ -1627,6 +2406,588 @@ def render_decisions_panel(status: dict, decision: dict, sev_display: str) -> No
         """,
         unsafe_allow_html=True,
     )
+
+
+def _clean_html(raw_html: str) -> str:
+    """Strip leading indentation and empty lines so Streamlit Markdown never parses HTML as code."""
+    return "\n".join(line.strip() for line in raw_html.splitlines() if line.strip())
+
+
+def compute_scenario_state(
+    base_row: pd.Series,
+    unshaded_feat: pd.DataFrame,
+    cfg: PondConfig,
+    scenario_key: str,
+) -> tuple[dict, float, float]:
+    """Apply physically consistent water-chemistry & PV overrides for quick crisis scenarios."""
+    state = dict(base_row)
+    shade = float(np.clip(cfg.shading_pct / 100.0, 0.0, 1.0))
+    pond_area_m2 = cfg.volume_m3 / 1.25
+
+    ts = state.get("timestamp")
+    match = unshaded_feat.loc[unshaded_feat["timestamp"] == ts] if ts is not None else pd.DataFrame()
+    if not match.empty:
+        open_temp_c = float(match["temp_c"].iloc[0])
+    else:
+        open_temp_c = float(state["temp_c"]) + 4.8 * shade
+
+    if scenario_key == "heatwave_44c":
+        open_temp_c = 39.2
+        temp_c = round(open_temp_c - 8.1 * shade, 2)
+        do_sat = float(dissolved_oxygen_saturation(temp_c, cfg.salinity_ppt))
+        do_mg_l = round(min(do_sat * 0.88, max(3.6, 4.75 + 0.40 * shade - 0.14 * (temp_c - 32.0))), 2)
+        do_pct_sat = float(do_percent_saturation(do_mg_l, temp_c, cfg.salinity_ppt))
+        ph = round(7.72 + 0.45 * (1.0 - shade), 2)
+        tan_mg_l = 1.08
+        nh3_mg_l = float(unionized_ammonia_mg_l(tan_mg_l, temp_c, ph, cfg.salinity_ppt))
+        nitrate_mg_l = 28.5
+        pv_kw = float(
+            estimate_solar_pv_power_kw(
+                960.0, 44.0, pond_area_m2=pond_area_m2, shading_pct=cfg.shading_pct
+            )
+        )
+        risk_prob = float(np.clip(0.78 - 0.18 * (shade - 0.75), 0.55, 0.94))
+        state.update(
+            {
+                "temp_c": temp_c,
+                "do_mg_l": do_mg_l,
+                "do_sat_mg_l": do_sat,
+                "do_pct_sat": do_pct_sat,
+                "ph": ph,
+                "tan_mg_l": tan_mg_l,
+                "nh3_mg_l": nh3_mg_l,
+                "nitrate_mg_l": nitrate_mg_l,
+                "no3_to_tan_ratio": round(nitrate_mg_l / (tan_mg_l + 0.05), 1),
+                "pv_power_kw": round(pv_kw, 2),
+                "feeding_activity_idx": 0.42,
+            }
+        )
+        return state, risk_prob, open_temp_c
+
+    if scenario_key == "night_hypoxia_0300":
+        open_temp_c = 26.2
+        temp_c = round(open_temp_c - 0.8 * shade, 2)
+        do_sat = float(dissolved_oxygen_saturation(temp_c, cfg.salinity_ppt))
+        do_mg_l = 3.35
+        do_pct_sat = float(do_percent_saturation(do_mg_l, temp_c, cfg.salinity_ppt))
+        ph = 7.32
+        tan_mg_l = 0.84
+        nh3_mg_l = float(unionized_ammonia_mg_l(tan_mg_l, temp_c, ph, cfg.salinity_ppt))
+        nitrate_mg_l = 21.0
+        risk_prob = 0.92
+        state.update(
+            {
+                "temp_c": temp_c,
+                "do_mg_l": do_mg_l,
+                "do_sat_mg_l": do_sat,
+                "do_pct_sat": do_pct_sat,
+                "ph": ph,
+                "tan_mg_l": tan_mg_l,
+                "nh3_mg_l": nh3_mg_l,
+                "nitrate_mg_l": nitrate_mg_l,
+                "no3_to_tan_ratio": round(nitrate_mg_l / (tan_mg_l + 0.05), 1),
+                "pv_power_kw": 0.0,
+                "feeding_activity_idx": 0.30,
+            }
+        )
+        return state, risk_prob, open_temp_c
+
+    if scenario_key == "biofilter_fault":
+        open_temp_c = 33.4
+        temp_c = round(open_temp_c - 7.4 * shade, 2)
+        do_sat = float(dissolved_oxygen_saturation(temp_c, cfg.salinity_ppt))
+        do_mg_l = 5.95
+        do_pct_sat = float(do_percent_saturation(do_mg_l, temp_c, cfg.salinity_ppt))
+        ph = 7.70
+        tan_mg_l = 1.92
+        nh3_mg_l = float(unionized_ammonia_mg_l(tan_mg_l, temp_c, ph, cfg.salinity_ppt))
+        nitrate_mg_l = 11.5
+        pv_kw = float(
+            estimate_solar_pv_power_kw(
+                820.0, 32.0, pond_area_m2=pond_area_m2, shading_pct=cfg.shading_pct
+            )
+        )
+        risk_prob = 0.68
+        state.update(
+            {
+                "temp_c": temp_c,
+                "do_mg_l": do_mg_l,
+                "do_sat_mg_l": do_sat,
+                "do_pct_sat": do_pct_sat,
+                "ph": ph,
+                "tan_mg_l": tan_mg_l,
+                "nh3_mg_l": nh3_mg_l,
+                "nitrate_mg_l": nitrate_mg_l,
+                "no3_to_tan_ratio": round(nitrate_mg_l / (tan_mg_l + 0.05), 1),
+                "pv_power_kw": round(pv_kw, 2),
+                "feeding_activity_idx": 0.55,
+            }
+        )
+        return state, risk_prob, open_temp_c
+
+    return state, float(base_row["predicted_risk_prob"]), open_temp_c
+
+
+def build_scenario_chart_window(
+    window_df: pd.DataFrame,
+    scenario_state: dict,
+    scenario_key: str,
+) -> pd.DataFrame:
+    """Blend the trailing 8 hours smoothly toward an active crisis state for coherent visual feedback."""
+    if scenario_key == "baseline" or window_df.empty:
+        return window_df
+    out = window_df.copy().reset_index(drop=True)
+    tail_len = min(8, len(out))
+    weights = np.linspace(1.0 / tail_len, 1.0, tail_len)
+    start = len(out) - tail_len
+    for col in ("do_mg_l", "temp_c", "tan_mg_l"):
+        base_vals = out.loc[start:, col].to_numpy(dtype=float)
+        target_val = float(scenario_state[col])
+        out.loc[start:, col] = np.round((1.0 - weights) * base_vals + weights * target_val, 3)
+    return out
+
+
+def build_whatsapp_alert_data(
+    row: dict | pd.Series,
+    status: dict,
+    decision: dict,
+    risk_prob: float | None,
+    shading_pct_val: float,
+) -> dict:
+    """Build structured 6-hour advance field instructions for the WhatsApp alert simulation card."""
+    is_critical = status["severity"] == "CRITICAL" or (risk_prob is not None and risk_prob >= 0.85)
+    headline = T["wa_sev_critical"] if is_critical else T["wa_sev_warning"]
+
+    feed_pct = int(decision["feed_multiplier_pct"])
+    feed_kg = float(decision["recommended_daily_feed_kg"])
+    saved_kg = max(0.0, float(decision["baseline_daily_feed_kg"]) - feed_kg)
+    recirc_pct = int(decision["recirc_multiplier_pct"])
+    recirc_flow = float(decision["recommended_recirc_m3_hr"])
+
+    actions: list[str] = []
+    if feed_pct == 0:
+        actions.append(T["wa_act_halt_feed"].format(saved=ltr(f"{saved_kg:.1f}")))
+    elif feed_pct < 100:
+        actions.append(
+            T["wa_act_reduce_feed"].format(
+                pct=ltr(f"{feed_pct}%"),
+                feed=ltr(f"{feed_kg:.1f}"),
+                saved=ltr(f"{saved_kg:.1f}"),
+            )
+        )
+    else:
+        actions.append(
+            T["wa_act_keep_feed"].format(
+                feed=ltr(f"{feed_kg:.1f}"),
+                pct=ltr(f"{feed_pct}%"),
+            )
+        )
+
+    if recirc_pct > 100:
+        actions.append(
+            T["wa_act_recirc_boost"].format(
+                pct=ltr(f"{recirc_pct}%"),
+                flow=ltr(f"{recirc_flow:.1f}"),
+            )
+        )
+    else:
+        actions.append(
+            T["wa_act_recirc_nom"].format(
+                flow=ltr(f"{recirc_flow:.1f}"),
+                pct=ltr(f"{recirc_pct}%"),
+            )
+        )
+
+    do_val = float(row["do_mg_l"])
+    temp_val = float(row["temp_c"])
+    tan_val = float(row["tan_mg_l"])
+    nh3_val = float(row.get("nh3_mg_l", 0.0))
+
+    if do_val <= thresholds.do_warning_mg_l or (risk_prob is not None and risk_prob >= 0.65):
+        risk_lbl = ltr(f"{(risk_prob or 0.75) * 100:.0f}%")
+        actions.append(T["wa_act_aeration"].format(risk=risk_lbl))
+    if temp_val > thresholds.temp_max_optimal_c:
+        actions.append(T["wa_act_thermal"].format(shade=ltr(f"{shading_pct_val:.0f}%")))
+    if tan_val >= thresholds.tan_warning_mg_l or nh3_val >= thresholds.nh3_warning_mg_l:
+        actions.append(T["wa_act_biofilter"])
+
+    return {
+        "is_critical": is_critical,
+        "headline": headline,
+        "actions": actions,
+    }
+
+
+def compute_operational_impact(
+    feat_df: pd.DataFrame,
+    merged_df: pd.DataFrame,
+    cfg: PondConfig,
+    decision: dict,
+    th: WaterQualityThresholds,
+) -> dict[str, float]:
+    """Compute transparent simulation-based PV yield, stress feed savings, and protected biomass."""
+    sim_days = max(len(feat_df) / 24.0, 1.0)
+    daily_pv_kwh = float(feat_df["pv_power_kw"].sum() / sim_days)
+    monthly_pv_kwh = daily_pv_kwh * 30.0
+
+    temp_arr = merged_df["temp_c"].to_numpy(dtype=float)
+    do_arr = merged_df["do_mg_l"].to_numpy(dtype=float)
+    tan_arr = merged_df["tan_mg_l"].to_numpy(dtype=float)
+    nh3_arr = merged_df["nh3_mg_l"].to_numpy(dtype=float)
+    risk_arr = merged_df["predicted_risk_prob"].to_numpy(dtype=float)
+
+    base_pct = np.where(
+        (temp_arr >= 25.0) & (temp_arr <= 29.5),
+        0.022,
+        np.where(
+            ((temp_arr >= 22.0) & (temp_arr < 25.0)) | ((temp_arr > 29.5) & (temp_arr <= 31.5)),
+            0.017,
+            0.010,
+        ),
+    )
+    crit_mask = (do_arr <= th.do_critical_mg_l) | (tan_arr >= th.tan_critical_mg_l) | (nh3_arr >= th.nh3_critical_mg_l)
+    warn_mask = (
+        (~crit_mask)
+        & (
+            (risk_arr >= 0.65)
+            | (do_arr <= th.do_warning_mg_l)
+            | (tan_arr >= th.tan_warning_mg_l)
+            | (nh3_arr >= th.nh3_warning_mg_l)
+        )
+    )
+    saved_fraction = np.where(crit_mask, 1.0, np.where(warn_mask, 0.5, 0.0))
+    hourly_baseline_kg = (cfg.total_biomass_kg * base_pct) / 24.0
+    holdout_saved_kg = float(np.sum(saved_fraction * hourly_baseline_kg))
+    scale_to_horizon = len(feat_df) / max(len(merged_df), 1)
+    horizon_saved_kg = round(holdout_saved_kg * scale_to_horizon, 1)
+    current_saved_kg = max(0.0, float(decision["baseline_daily_feed_kg"]) - float(decision["recommended_daily_feed_kg"]))
+
+    return {
+        "sim_days": round(sim_days),
+        "daily_pv_kwh": daily_pv_kwh,
+        "monthly_pv_kwh": monthly_pv_kwh,
+        "horizon_feed_saved_kg": horizon_saved_kg,
+        "current_feed_saved_kg": current_saved_kg,
+        "protected_biomass_kg": float(cfg.total_biomass_kg),
+    }
+
+
+def render_digital_twin(
+    state: dict | pd.Series,
+    status: dict,
+    decision: dict,
+    cfg: PondConfig,
+    open_temp_c: float,
+    sev_display: str,
+    scenario_label: str,
+) -> None:
+    """Render interactive HTML/CSS Multi-Loop Digital Twin with animated CSS flow arrows."""
+    sev = status["severity"]
+    pill_cls = {
+        "OK": "av-pill-ok",
+        "INFO": "av-pill-info",
+        "WARNING": "av-pill-warning",
+        "CRITICAL": "av-pill-critical",
+    }.get(sev, "av-pill-ok")
+    pond_cls = {
+        "OK": "av-pond-ok",
+        "INFO": "av-pond-info",
+        "WARNING": "av-pond-warning",
+        "CRITICAL": "av-pond-critical",
+    }.get(sev, "av-pond-ok")
+
+    temp_c = float(state["temp_c"])
+    cooling_delta = temp_c - float(open_temp_c)
+    cooling_str = f"{cooling_delta:+.1f}°C" if abs(cooling_delta) >= 0.05 else "0.0°C"
+    pv_kw = float(state.get("pv_power_kw", 0.0))
+
+    do_val = float(state["do_mg_l"])
+    do_pct = float(state.get("do_pct_sat", 0.0))
+    tan_val = float(state["tan_mg_l"])
+    nh3_val = float(state.get("nh3_mg_l", 0.0))
+    no3_val = float(state.get("nitrate_mg_l", 0.0))
+    no3_tan = float(state.get("no3_to_tan_ratio", no3_val / (tan_val + 0.05)))
+
+    feed_kg = float(decision["recommended_daily_feed_kg"])
+    feed_pct = int(decision["feed_multiplier_pct"])
+    recirc_flow = float(decision["recommended_recirc_m3_hr"])
+    recirc_pct = int(decision["recirc_multiplier_pct"])
+
+    if feed_pct == 0:
+        feeder_badge_cls = "av-pill-critical"
+        feeder_badge_txt = T["twin_feeder_halted"]
+        feeder_pipe_cls = "av-pipe-track av-pipe-stopped"
+        feeder_desktop_glyph = '<span class="av-flow-glyph" style="animation:none;color:#ef4444;">⏸ 0%</span>'
+        feeder_mobile_glyph = '<span class="av-flow-glyph" style="animation:none;color:#ef4444;">⏸ 0%</span>'
+        feeder_dur = "2.0s"
+    elif feed_pct < 100:
+        feeder_badge_cls = "av-pill-warning"
+        feeder_badge_txt = T["twin_feeder_throttled"]
+        feeder_pipe_cls = "av-pipe-track"
+        in_anim = "av-flow-in-rtl" if is_he else "av-flow-in-ltr"
+        arrow_char = "◀ ◀" if is_he else "▶ ▶"
+        feeder_desktop_glyph = f'<span class="av-flow-glyph {in_anim}" style="--av-flow-dur:2.2s;color:#f59e0b;">{arrow_char}</span>'
+        feeder_mobile_glyph = '<span class="av-flow-glyph av-flow-up" style="--av-flow-dur:2.2s;color:#f59e0b;">▲ ▲</span>'
+        feeder_dur = "2.2s"
+    else:
+        feeder_badge_cls = "av-pill-ok"
+        feeder_badge_txt = T["twin_feeder_active"]
+        feeder_pipe_cls = "av-pipe-track"
+        in_anim = "av-flow-in-rtl" if is_he else "av-flow-in-ltr"
+        arrow_char = "▶ ▶" if not is_he else "◀ ◀"
+        feeder_desktop_glyph = f'<span class="av-flow-glyph {in_anim}" style="--av-flow-dur:1.5s;">{arrow_char}</span>'
+        feeder_mobile_glyph = '<span class="av-flow-glyph av-flow-up" style="--av-flow-dur:1.5s;">▲ ▲</span>'
+        feeder_dur = "1.5s"
+    _ = feeder_dur
+
+    is_boosted = recirc_pct > 100
+    if recirc_pct >= 135:
+        bio_dur = "0.45s"
+        bio_badge_cls = "av-pill-critical"
+        bio_badge_txt = T["twin_bio_max"]
+    elif is_boosted:
+        bio_dur = "0.85s"
+        bio_badge_cls = "av-pill-warning"
+        bio_badge_txt = T["twin_bio_boost"]
+    else:
+        bio_dur = "1.9s"
+        bio_badge_cls = "av-pill-ok"
+        bio_badge_txt = T["twin_bio_nominal"]
+
+    bio_node_cls = "av-twin-node av-node-bio av-bio-boosted" if is_boosted else "av-twin-node av-node-bio"
+    bio_pipe_cls = "av-pipe-track av-pipe-boosted" if is_boosted else "av-pipe-track"
+    out_anim = "av-flow-in-rtl" if is_he else "av-flow-in-ltr"
+    ret_anim = "av-flow-out-rtl" if is_he else "av-flow-out-ltr"
+    out_glyph = "◀ ◀" if is_he else "▶ ▶"
+    ret_glyph = "▶ ▶" if is_he else "◀ ◀"
+
+    twin_dir = "rtl" if is_he else "ltr"
+    feeder_lbl = T["twin_feeder_stopped"] if feed_pct == 0 else T["twin_feeder_flow"]
+
+    html_block = _clean_html(
+        f"""
+        <div class="av-twin-shell" dir="{twin_dir}">
+          <div class="av-twin-head">
+            <div class="av-twin-title">{bidi_html(T["twin_title"])}</div>
+            <div class="av-twin-pill {pill_cls}">{bidi_html(sev_display)} · {bidi_html(scenario_label)}</div>
+          </div>
+
+          <div class="av-twin-canopy-wrap">
+            <div class="av-twin-node av-node-solar">
+              <div class="av-node-hdr">
+                <span class="av-node-title">☀️ {bidi_html(T["twin_solar_title"])}</span>
+                <span class="av-twin-pill av-pill-info">{bidi_html(ltr(f"{cfg.shading_pct:.0f}%"))}</span>
+              </div>
+              <div class="av-solar-stats">
+                <div class="av-mini-stat">
+                  <div class="av-mini-lbl">{bidi_html(T["twin_solar_shade"])}</div>
+                  <div class="av-mini-val"><span dir="ltr" class="av-ltr">{cfg.shading_pct:.0f}%</span></div>
+                </div>
+                <div class="av-mini-stat">
+                  <div class="av-mini-lbl">{bidi_html(T["kpi_pv"])}</div>
+                  <div class="av-mini-val"><span dir="ltr" class="av-ltr">{pv_kw:.1f} kW</span></div>
+                </div>
+                <div class="av-mini-stat">
+                  <div class="av-mini-lbl">{bidi_html(T["twin_solar_cooling"])}</div>
+                  <div class="av-mini-val"><span dir="ltr" class="av-ltr">{cooling_str}</span></div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="av-pipe-vert">
+            <span class="av-pipe-chevrons-down">▼ ▼ ▼</span>
+            <span class="av-pipe-pill">{bidi_html(T["twin_solar_flow"])}</span>
+          </div>
+
+          <div class="av-twin-loop-row">
+            <div class="av-twin-node av-node-feeder">
+              <div class="av-node-hdr">
+                <span class="av-node-title">🍽️ {bidi_html(T["twin_feeder_title"])}</span>
+                <span class="av-twin-pill {feeder_badge_cls}">{bidi_html(feeder_badge_txt)}</span>
+              </div>
+              <div class="av-node-main-val">
+                <span dir="ltr" class="av-ltr">{feed_kg:.2f}</span> {html_lib.escape(T["unit_kg_day"])}
+              </div>
+              <div class="av-node-kv">
+                <span>{bidi_html(T["twin_feeder_flow"])}</span>
+                <span dir="ltr" class="av-ltr"><strong>{feed_pct}%</strong></span>
+              </div>
+            </div>
+
+            <div class="av-pipe-conn av-pipe-feeder">
+              <div class="{feeder_pipe_cls}">
+                <span class="av-arrow-desktop">{feeder_desktop_glyph}</span>
+                <span class="av-arrow-mobile">{feeder_mobile_glyph}</span>
+              </div>
+              <div class="av-pipe-caption">{bidi_html(feeder_lbl)}</div>
+            </div>
+
+            <div class="av-twin-node av-node-pond {pond_cls}">
+              <div class="av-node-hdr">
+                <span class="av-node-title">🐟🦐 {bidi_html(T["twin_pond_title"])}</span>
+                <span class="av-twin-pill {pill_cls}">{bidi_html(sev_display)}</span>
+              </div>
+              <div class="av-node-sub">
+                {bidi_html(T["twin_biomass_mullet"])} <span dir="ltr" class="av-ltr">{cfg.mullet_biomass_kg:.0f} kg</span> ·
+                {bidi_html(T["twin_biomass_prawn"])} <span dir="ltr" class="av-ltr">{cfg.prawn_biomass_kg:.0f} kg</span>
+              </div>
+              <div class="av-pond-stats">
+                <div class="av-mini-stat">
+                  <div class="av-mini-lbl">{bidi_html(T["kpi_do"])}</div>
+                  <div class="av-mini-val"><span dir="ltr" class="av-ltr">{do_val:.2f} mg/L ({do_pct:.0f}%)</span></div>
+                </div>
+                <div class="av-mini-stat">
+                  <div class="av-mini-lbl">{bidi_html(T["kpi_temp"])}</div>
+                  <div class="av-mini-val"><span dir="ltr" class="av-ltr">{temp_c:.1f}°C</span></div>
+                </div>
+                <div class="av-mini-stat">
+                  <div class="av-mini-lbl"><span dir="ltr" class="av-ltr">TAN</span></div>
+                  <div class="av-mini-val"><span dir="ltr" class="av-ltr">{tan_val:.2f} mg/L</span></div>
+                </div>
+                <div class="av-mini-stat">
+                  <div class="av-mini-lbl"><span dir="ltr" class="av-ltr">NH₃</span></div>
+                  <div class="av-mini-val"><span dir="ltr" class="av-ltr">{nh3_val:.3f} mg/L</span></div>
+                </div>
+              </div>
+            </div>
+
+            <div class="av-pipe-conn av-pipe-bio">
+              <div class="{bio_pipe_cls}">
+                <span class="av-arrow-desktop">
+                  <span class="av-flow-glyph {out_anim}" style="--av-flow-dur:{bio_dur};">{out_glyph}</span>
+                </span>
+                <span class="av-arrow-mobile">
+                  <span class="av-flow-glyph av-flow-down" style="--av-flow-dur:{bio_dur};">▼ ▼</span>
+                  <span class="av-flow-glyph av-flow-up" style="--av-flow-dur:{bio_dur};">▲ ▲</span>
+                </span>
+              </div>
+              <div class="av-pipe-track av-arrow-desktop {'av-pipe-boosted' if is_boosted else ''}">
+                <span class="av-flow-glyph {ret_anim}" style="--av-flow-dur:{bio_dur};">{ret_glyph}</span>
+              </div>
+              <div class="av-pipe-caption"><span dir="ltr" class="av-ltr">{recirc_pct}%</span></div>
+            </div>
+
+            <div class="{bio_node_cls}">
+              <div class="av-node-hdr">
+                <span class="av-node-title">🧪🌱 {bidi_html(T["twin_bio_title"])}</span>
+                <span class="av-twin-pill {bio_badge_cls}">{bidi_html(bio_badge_txt)}</span>
+              </div>
+              <div class="av-node-main-val">
+                <span dir="ltr" class="av-ltr">{recirc_flow:.1f}</span> {html_lib.escape(T["unit_m3_hr"])}
+                <span dir="ltr" class="av-ltr">({recirc_pct}%)</span>
+              </div>
+              <div class="av-node-kv">
+                <span>{bidi_html(T["twin_bio_ratio"])}</span>
+                <span dir="ltr" class="av-ltr"><strong>{no3_tan:.1f}</strong></span>
+              </div>
+              <div class="av-node-kv">
+                <span>{bidi_html(T["twin_bio_nitrate"])}</span>
+                <span dir="ltr" class="av-ltr">{no3_val:.1f} mg/L</span>
+              </div>
+            </div>
+          </div>
+        </div>
+        """
+    )
+    st.markdown(html_block, unsafe_allow_html=True)
+
+
+def render_whatsapp_card(
+    row: dict | pd.Series,
+    status: dict,
+    decision: dict,
+    risk_prob: float | None,
+    shading_pct_val: float,
+) -> None:
+    """Render an authentic 6h advance WhatsApp farm-manager alert card during warnings/crises."""
+    wa = build_whatsapp_alert_data(row, status, decision, risk_prob, shading_pct_val)
+    head_cls = "av-wa-headline av-wa-crit" if wa["is_critical"] else "av-wa-headline"
+    risk_chip = (
+        f'<span class="av-wa-chip"><span dir="ltr" class="av-ltr">6h Risk: {risk_prob * 100:.0f}%</span></span>'
+        if risk_prob is not None
+        else ""
+    )
+    action_items = "".join(f"<li>{bidi_html(act)}</li>" for act in wa["actions"])
+
+    html_block = _clean_html(
+        f"""
+        <div class="av-wa-shell">
+          <div class="av-wa-topbar">
+            <div class="av-wa-brand">
+              <span class="av-wa-avatar">🤖</span>
+              <span>{bidi_html(T["wa_header"])}</span>
+            </div>
+            <span class="av-wa-tag">{bidi_html(T["wa_badge"])}</span>
+          </div>
+          <div class="av-wa-canvas">
+            <div class="av-wa-bubble">
+              <div class="{head_cls}">{bidi_html(wa["headline"])}</div>
+              <div class="av-wa-metrics">
+                <span class="av-wa-chip"><span dir="ltr" class="av-ltr">DO: {float(row["do_mg_l"]):.2f} mg/L</span></span>
+                <span class="av-wa-chip"><span dir="ltr" class="av-ltr">Temp: {float(row["temp_c"]):.1f}°C</span></span>
+                <span class="av-wa-chip"><span dir="ltr" class="av-ltr">TAN: {float(row["tan_mg_l"]):.2f} mg/L</span></span>
+                <span class="av-wa-chip"><span dir="ltr" class="av-ltr">NH₃: {float(row.get("nh3_mg_l", 0.0)):.3f} mg/L</span></span>
+                {risk_chip}
+              </div>
+              <div class="av-wa-act-hdr">{bidi_html(T["wa_actions_title"])}</div>
+              <ol class="av-wa-list">{action_items}</ol>
+              <div class="av-wa-foot">
+                <span>{bidi_html(T["wa_lead"])}</span>
+                <span dir="ltr" class="av-ltr">✓✓ WhatsApp</span>
+              </div>
+            </div>
+          </div>
+        </div>
+        """
+    )
+    st.markdown(html_block, unsafe_allow_html=True)
+
+
+def render_operational_impact(impact: dict[str, float]) -> None:
+    """Render 3 transparent 'With DSS vs. Without DSS' value cards + simulation notice."""
+    daily_kwh_str = ltr(f"{impact['daily_pv_kwh']:.0f} kWh/d")
+    monthly_kwh_str = ltr(f"~{impact['monthly_pv_kwh']:,.0f} kWh/mo")
+    horizon_saved_str = ltr(f"{impact['horizon_feed_saved_kg']:.1f} kg")
+    current_saved_str = ltr(f"{impact['current_feed_saved_kg']:.1f} kg/d")
+    biomass_str = ltr(f"{impact['protected_biomass_kg']:,.0f} kg")
+    lead_str = ltr("6h")
+
+    html_block = _clean_html(
+        f"""
+        <div class="av-impact-shell">
+          <div class="av-impact-title">📊 {bidi_html(T["impact_title"])}</div>
+          <div class="av-impact-grid">
+            <div class="av-impact-card">
+              <div class="av-impact-kicker">⚡ {bidi_html(T["impact_pv_title"])}</div>
+              <div class="av-impact-val">{bidi_html(daily_kwh_str)}</div>
+              <div class="av-impact-meta">
+                {bidi_html(T["impact_pv_mo"])}: <strong>{bidi_html(monthly_kwh_str)}</strong><br/>
+                {bidi_html(T["impact_pv_sub"])}
+              </div>
+            </div>
+            <div class="av-impact-card">
+              <div class="av-impact-kicker">🍽️ {bidi_html(T["impact_feed_title"])}</div>
+              <div class="av-impact-val">{bidi_html(horizon_saved_str)}</div>
+              <div class="av-impact-meta">
+                {bidi_html(T["impact_feed_now"])}: <strong>{bidi_html(current_saved_str)}</strong><br/>
+                {bidi_html(T["impact_feed_sub"].format(days=ltr(str(impact["sim_days"]))))}
+              </div>
+            </div>
+            <div class="av-impact-card">
+              <div class="av-impact-kicker">🛡️ {bidi_html(T["impact_bio_title"])}</div>
+              <div class="av-impact-val">{bidi_html(biomass_str)} · {bidi_html(lead_str)}</div>
+              <div class="av-impact-meta">
+                {bidi_html(T["impact_bio_sub"])}<br/>
+                {bidi_html(T["impact_bio_vs"])}
+              </div>
+            </div>
+          </div>
+          <div class="av-impact-notice">{bidi_html(T["impact_notice"])}</div>
+        </div>
+        """
+    )
+    st.markdown(html_block, unsafe_allow_html=True)
 
 
 @st.cache_data(show_spinner=False, ttl=3600)
@@ -1682,27 +3043,79 @@ st.sidebar.title(T["controls_header"])
 mode_idx = st.sidebar.radio(
     T["mode_label"],
     options=[0, 1, 2],
+    index=int(st.session_state["_mode_idx"]),
     format_func=lambda i: T["modes"][i],
+    key=f"w_mode_idx_{lang}",
 )
+st.session_state["_mode_idx"] = mode_idx
 
-shading_pct = st.sidebar.slider(T["shading"], 0, 90, 75, step=5)
-salinity_ppt = st.sidebar.slider(T["salinity"], 0.5, 15.0, 2.5, step=0.5)
-mullet_kg = st.sidebar.slider(T["mullet"], 500, 5000, 2500, step=250)
-prawn_kg = st.sidebar.slider(T["prawn"], 50, 1000, 350, step=50)
+shading_pct = st.sidebar.slider(
+    T["shading"], 0, 90, int(st.session_state["_shading_pct"]), step=5, key=f"w_shading_pct_{lang}"
+)
+salinity_ppt = st.sidebar.slider(
+    T["salinity"], 0.5, 15.0, float(st.session_state["_salinity_ppt"]), step=0.5, key=f"w_salinity_ppt_{lang}"
+)
+mullet_kg = st.sidebar.slider(
+    T["mullet"], 500, 5000, int(st.session_state["_mullet_kg"]), step=250, key=f"w_mullet_kg_{lang}"
+)
+prawn_kg = st.sidebar.slider(
+    T["prawn"], 50, 1000, int(st.session_state["_prawn_kg"]), step=50, key=f"w_prawn_kg_{lang}"
+)
+st.session_state["_shading_pct"] = shading_pct
+st.session_state["_salinity_ppt"] = salinity_ppt
+st.session_state["_mullet_kg"] = mullet_kg
+st.session_state["_prawn_kg"] = prawn_kg
 
 thresholds = WaterQualityThresholds()
 
 # MODE 1: Real CSV Upload
 if mode_idx == 1:
-    uploaded = st.sidebar.file_uploader(T["csv_upload"], type=["csv"])
-    stress_label = st.sidebar.selectbox(T["csv_stress"], T["stress_opts"])
-    stress_choice = STRESS_KEY_MAP[stress_label]
+    st.session_state.setdefault("use_sample_csv", False)
+    st.session_state.setdefault("last_uploaded_sig", None)
+
+    uploaded = st.sidebar.file_uploader(T["csv_upload"], type=["csv"], key="av_csv_uploader")
+    if uploaded is not None:
+        sig = (uploaded.name, getattr(uploaded, "size", 0))
+        if sig != st.session_state["last_uploaded_sig"]:
+            st.session_state["last_uploaded_sig"] = sig
+            st.session_state["use_sample_csv"] = False
+
+    if st.sidebar.button(
+        T["load_sample_btn"],
+        key="sidebar_load_sample_csv",
+        use_container_width=True,
+        type="primary" if st.session_state["use_sample_csv"] else "secondary",
+    ):
+        st.session_state["use_sample_csv"] = True
+        st.rerun()
+
+    stress_opts_keys = ["None", "night_hypoxia", "biofilter_failure", "sensor_spike"]
+    cur_stress = st.session_state["_csv_stress"]
+    stress_idx = stress_opts_keys.index(cur_stress) if cur_stress in stress_opts_keys else 0
+    stress_choice = st.sidebar.selectbox(
+        T["csv_stress"],
+        options=stress_opts_keys,
+        index=stress_idx,
+        format_func=lambda k: T["stress_labels"][k],
+        key=f"w_csv_stress_{lang}",
+    )
+    st.session_state["_csv_stress"] = stress_choice
     render_sticky_header(T["csv_title"])
-    if uploaded is None:
+
+    use_sample = bool(st.session_state["use_sample_csv"])
+    if uploaded is None and not use_sample:
         st.markdown(
             f'<div class="av-decision-card"><div class="av-decision-reason">{bidi_html(T["csv_info"])}</div></div>',
             unsafe_allow_html=True,
         )
+        if st.button(
+            T["load_sample_btn"],
+            key="main_load_sample_csv",
+            type="primary",
+            use_container_width=True,
+        ):
+            st.session_state["use_sample_csv"] = True
+            st.rerun()
         st.stop()
 
     cfg = PondConfig(
@@ -1711,12 +3124,50 @@ if mode_idx == 1:
         mullet_biomass_kg=float(mullet_kg),
         prawn_biomass_kg=float(prawn_kg),
     )
-    raw = load_real_pond_csv(uploaded, default_salinity_ppt=salinity_ppt, shading_pct=shading_pct)
+    if use_sample or uploaded is None:
+        raw = load_real_pond_csv(str(SAMPLE_CSV_PATH), default_salinity_ppt=salinity_ppt, shading_pct=shading_pct)
+        dataset_badge = T["csv_sample_badge"]
+    else:
+        raw = load_real_pond_csv(uploaded, default_salinity_ppt=salinity_ppt, shading_pct=shading_pct)
+        dataset_badge = T["csv_upload_badge"].format(rows=ltr(str(len(raw))))
+
     if stress_choice != "None":
         raw = inject_stress_test_event(raw, scenario=stress_choice)
     feat = engineer_features(raw)
 
-    latest = feat.iloc[-1]
+    repaired_count = int(feat["sensor_quality_flag"].sum())
+    cleaned_badge = T["csv_cleaned_badge"].format(n=ltr(str(repaired_count)))
+    st.markdown(
+        _clean_html(
+            f"""
+            <div class="av-csv-banner">
+              <strong>{bidi_html(dataset_badge)}</strong><br/>
+              {bidi_html(cleaned_badge)}
+            </div>
+            """
+        ),
+        unsafe_allow_html=True,
+    )
+
+    if stress_choice != "None" and len(feat) >= 10:
+        s_idx = int(np.clip(len(feat) * 0.75, 1, len(feat) - 9))
+        if stress_choice == "night_hypoxia":
+            default_csv_idx = int(feat["do_mg_l"].iloc[s_idx : s_idx + 8].idxmin())
+        elif stress_choice == "biofilter_failure":
+            default_csv_idx = int(feat["tan_mg_l"].iloc[s_idx : s_idx + 8].idxmax())
+        else:
+            default_csv_idx = s_idx
+    else:
+        default_csv_idx = max(len(feat) - 1, 0)
+
+    csv_hour_idx = st.slider(
+        T["csv_hour_slider"],
+        0,
+        max(len(feat) - 1, 1),
+        default_csv_idx,
+        key=f"csv_hour_{stress_choice}_{use_sample}_{len(feat)}",
+    )
+    latest = feat.iloc[csv_hour_idx]
     status = evaluate_pond_status(latest, thresholds, lang=lang)
     decision = recommend_feeding_and_recirculation(latest, cfg, thresholds, lang=lang)
     sev_display = T["severity_map"][status["severity"]]
@@ -1729,6 +3180,9 @@ if mode_idx == 1:
     c3.metric(T["kpi_tan"], f"{latest['tan_mg_l']:.2f} mg/L", csv_nh3)
     c4.metric(T["feed_ctrl"], f"{decision['recommended_daily_feed_kg']:.1f} {T['unit_kg_day']}", sev_display)
 
+    if status["severity"] in {"WARNING", "CRITICAL"}:
+        render_whatsapp_card(latest, status, decision, None, shading_pct)
+
     st.subheader(T["csv_chart_title"])
     fig_csv = make_subplots(
         rows=2,
@@ -1738,16 +3192,36 @@ if mode_idx == 1:
         subplot_titles=(ltr("DO & TAN (mg/L)"), ltr("NH₃ (mg/L)")),
     )
     fig_csv.add_trace(go.Scatter(x=feat["timestamp"], y=feat["do_mg_l"], name="DO (mg/L)", line=dict(color="#38bdf8", width=2.3)), row=1, col=1)
+    repaired_rows = feat[feat["sensor_quality_flag"]]
+    if not repaired_rows.empty:
+        fig_csv.add_trace(
+            go.Scatter(
+                x=repaired_rows["timestamp"],
+                y=repaired_rows["do_mg_l"],
+                mode="markers",
+                name=T["csv_trace_repair"],
+                marker=dict(color="#f59e0b", size=8, symbol="diamond"),
+            ),
+            row=1,
+            col=1,
+        )
     fig_csv.add_trace(go.Scatter(x=feat["timestamp"], y=feat["tan_mg_l"], name="TAN (mg/L)", line=dict(color="#34d399", width=2.2)), row=1, col=1)
     fig_csv.add_trace(go.Scatter(x=feat["timestamp"], y=feat["nh3_mg_l"], name="NH₃ (mg/L)", line=dict(color="#ef4444", width=2.2)), row=2, col=1)
     fig_csv.add_hline(y=thresholds.nh3_critical_mg_l, line_dash="dash", line_color="#ef4444", row=2, col=1)
+    fig_csv.add_vline(x=latest["timestamp"], line_dash="dot", line_color="rgba(148,163,184,0.75)")
     st.plotly_chart(style_fig(fig_csv, 430), use_container_width=True, config=PLOTLY_CONFIG)
     render_decisions_panel(status, decision, sev_display)
     st.stop()
 
 # MODE 0 (Hybrid Live Weather) or MODE 2 (Offline Synthetic)
-days = st.sidebar.slider(T["days"], 30, 90, 60, step=15)
-inject_events = st.sidebar.checkbox(T["inject"], value=True)
+days = st.sidebar.slider(
+    T["days"], 30, 90, int(st.session_state["_days"]), step=15, key=f"w_days_{lang}"
+)
+inject_events = st.sidebar.checkbox(
+    T["inject"], value=bool(st.session_state["_inject_events"]), key=f"w_inject_events_{lang}"
+)
+st.session_state["_days"] = days
+st.session_state["_inject_events"] = inject_events
 use_real_weather = mode_idx == 0
 
 cfg, raw, feat, labeled, anomaly_res, ew_hypoxia, ew_tan, unshaded_feat, used_live = run_simulated_pipeline(
@@ -1766,6 +3240,28 @@ st.markdown(
 tab1, tab2, tab3, tab4 = st.tabs(T["tabs"])
 
 with tab1:
+    st.session_state.setdefault("active_scenario", "baseline")
+    st.markdown(
+        f'<div class="av-scenario-kicker">⚡ {bidi_html(T["scenario_kicker"])}</div>',
+        unsafe_allow_html=True,
+    )
+    scenario_keys = ["baseline", "heatwave_44c", "night_hypoxia_0300", "biofilter_fault"]
+    with st.container(key="av_scenario_pills"):
+        p_cols = st.columns(4, gap="small")
+        for idx, sc_key in enumerate(scenario_keys):
+            with p_cols[idx]:
+                is_active = st.session_state["active_scenario"] == sc_key
+                if st.button(
+                    T["scenarios"][sc_key],
+                    key=f"scenario_pill_{sc_key}",
+                    type="primary" if is_active else "secondary",
+                    use_container_width=True,
+                ):
+                    st.session_state["active_scenario"] = sc_key
+                    st.rerun()
+
+    active_scenario = st.session_state["active_scenario"]
+
     test_preds = ew_hypoxia["test_predictions"]
     merged_tail = feat.merge(
         test_preds[["timestamp", "predicted_risk_prob"]], on="timestamp", how="inner"
@@ -1776,8 +3272,10 @@ with tab1:
         max(len(merged_tail) - 1, 1),
         max(len(merged_tail) - 1, 0),
     )
-    current_row = merged_tail.iloc[hour_idx]
-    current_risk = float(current_row["predicted_risk_prob"])
+    base_row = merged_tail.iloc[hour_idx]
+    current_row, current_risk, open_pond_temp_c = compute_scenario_state(
+        base_row, unshaded_feat, cfg, active_scenario
+    )
 
     status = evaluate_pond_status(current_row, thresholds, lang=lang)
     decision = recommend_feeding_and_recirculation(
@@ -1785,6 +3283,16 @@ with tab1:
     )
     sev_display = T["severity_map"][status["severity"]]
     avg_daily_kwh = float(feat["pv_power_kw"].sum() / max(len(feat) / 24.0, 1.0))
+
+    render_digital_twin(
+        current_row,
+        status,
+        decision,
+        cfg,
+        open_pond_temp_c,
+        sev_display,
+        T["scenarios"][active_scenario],
+    )
 
     c1, c2, c3, c4, c5 = st.columns(5)
     do_sat_txt = ltr(f"{current_row['do_pct_sat']:.0f}%")
@@ -1817,10 +3325,17 @@ with tab1:
         f"{T['now']}: {pv_now_txt}",
     )
 
+    if active_scenario != "baseline" or status["severity"] in {"WARNING", "CRITICAL"} or current_risk >= 0.65:
+        render_whatsapp_card(current_row, status, decision, current_risk, shading_pct)
+
     col_left, col_right = st.columns([2, 1])
     with col_left:
         window_start = max(0, hour_idx - 72)
-        window_df = merged_tail.iloc[window_start : hour_idx + 1]
+        window_df = build_scenario_chart_window(
+            merged_tail.iloc[window_start : hour_idx + 1],
+            current_row,
+            active_scenario,
+        )
         fig = make_subplots(
             rows=2,
             cols=1,
@@ -1852,6 +3367,9 @@ with tab1:
 
     with col_right:
         render_decisions_panel(status, decision, sev_display)
+
+    impact = compute_operational_impact(feat, merged_tail, cfg, decision, thresholds)
+    render_operational_impact(impact)
 
 with tab2:
     shade_paren = ltr(f"({shading_pct}%)")
