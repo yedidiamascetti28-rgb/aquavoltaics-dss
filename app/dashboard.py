@@ -293,15 +293,12 @@ st.markdown(
     unsafe_allow_html=True,
 )
 
-# Modern Streamlit 1.38+ RTL CSS targeting exact app containers while preserving LTR Plotly charts
+# Modern Streamlit 1.38+ RTL CSS: keep stAppViewContainer & stSidebar in native LTR so mobile sidebar collapse never breaks
 if lang == "he":
     st.markdown(
         """
         <style>
-        [data-testid="stAppViewContainer"],
-        [data-testid="stMain"],
         [data-testid="stMainBlockContainer"],
-        [data-testid="stSidebar"],
         [data-testid="stSidebarContent"],
         [data-testid="stMarkdownContainer"],
         [data-testid="stAlert"],
@@ -309,6 +306,10 @@ if lang == "he":
         .stTabs [role="tab"] {
             direction: rtl !important;
             text-align: right !important;
+        }
+        [data-testid="stSidebar"][aria-expanded="false"] {
+            visibility: hidden !important;
+            pointer-events: none !important;
         }
         [data-testid="stMetricValue"],
         [data-testid="stMetricDelta"] {
