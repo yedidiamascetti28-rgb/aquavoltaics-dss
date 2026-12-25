@@ -20,10 +20,15 @@ class PondConfig:
     nitrification_efficiency: float = 0.88
     denitrification_efficiency: float = 0.72
     aquaponics_uptake_efficiency: float = 0.20
+    surface_area_m2: float | None = None
 
     @property
     def total_biomass_kg(self) -> float:
         return self.mullet_biomass_kg + self.prawn_biomass_kg
+
+    @property
+    def effective_area_m2(self) -> float:
+        return self.surface_area_m2 if self.surface_area_m2 is not None else (self.volume_m3 / 1.25)
 
 
 @dataclass(frozen=True)

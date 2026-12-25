@@ -12,8 +12,8 @@ import numpy as np
 import pandas as pd
 
 # Default coordinates: Central Arava, Israel (arid solar-aquaculture benchmark)
-DEFAULT_ARAVA_LAT = 30.77
-DEFAULT_ARAVA_LON = 35.24
+DEFAULT_ARAVA_LAT = 30.770008
+DEFAULT_ARAVA_LON = 35.286150
 
 
 def fetch_open_meteo_hourly(

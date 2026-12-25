@@ -44,7 +44,7 @@ def apply_test_scenario(
     """Compute physically consistent state overrides using water_chemistry and solar PV equations."""
     state: dict[str, Any] = dict(base_row)
     shade = float(np.clip(config.shading_pct / 100.0, 0.0, 1.0))
-    pond_area_m2 = config.volume_m3 / 1.25
+    pond_area_m2 = config.effective_area_m2
 
     ts = state.get("timestamp")
     match = (

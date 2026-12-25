@@ -1,0 +1,64 @@
+<!DOCTYPE html>
+<html>
+<head><meta charset="utf-8" /></head>
+<body style="margin:0;padding:0;overflow:hidden;">
+<script>
+(function () {
+  const STORAGE_KEY = "av_scada_state_v1";
+  let hydratedSent = false;
+  let lastSavedSeq = -1;
+
+  function postToStreamlit(type, extra) {
+    window.parent.postMessage(Object.assign({ isStreamlitMessage: true, type: type }, extra || {}), "*");
+  }
+
+  function getStore() {
+    try {
+      if (window.parent && window.parent.localStorage) return window.parent.localStorage;
+    } catch (e) {}
+    try {
+      return window.localStorage;
+    } catch (e) {}
+    return null;
+  }
+
+  window.addEventListener("message", function (event) {
+    const data = event.data;
+    if (!data || data.type !== "streamlit:render") return;
+    const args = data.args || {};
+    const store = getStore();
+
+    if (!hydratedSent) {
+      hydratedSent = true;
+      let loaded = null;
+      if (store) {
+        try {
+          const raw = store.getItem(STORAGE_KEY);
+          if (raw) loaded = JSON.parse(raw);
+        } catch (e) {
+          loaded = null;
+        }
+      }
+      postToStreamlit("streamlit:setComponentValue", {
+        value: { action: "hydrate", payload: loaded, nonce: Date.now() },
+        dataType: "json",
+      });
+    }
+
+    const seq = typeof args.save_seq === "number" ? args.save_seq : -1;
+    if (store && seq > lastSavedSeq && args.save_payload) {
+      lastSavedSeq = seq;
+      try {
+        store.setItem(STORAGE_KEY, JSON.stringify(args.save_payload));
+      } catch (e) {}
+    }
+
+    postToStreamlit("streamlit:setFrameHeight", { height: 0 });
+  });
+
+  postToStreamlit("streamlit:componentReady", { apiVersion: 1 });
+  postToStreamlit("streamlit:setFrameHeight", { height: 0 });
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,539 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
+  html, body {
+    width: 100%;
+    background: transparent;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    color: #e2e8f0;
+    overflow: hidden;
+  }
+  .pad-card {
+    background: #0a1322;
+    border: 1px solid #283a54;
+    border-radius: 10px;
+    padding: 12px 14px 14px 14px;
+    max-width: 360px;
+    margin: 0 auto;
+  }
+  .pad-seg {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 6px;
+    background: #0f1b2e;
+    border: 1px solid #24354d;
+    border-radius: 8px;
+    padding: 3px;
+    margin-bottom: 10px;
+  }
+  .seg-btn {
+    appearance: none;
+    border: none;
+    border-radius: 6px;
+    padding: 7px 8px;
+    font-size: 12px;
+    font-weight: 700;
+    cursor: pointer;
+    background: transparent;
+    color: #94a3b8;
+    transition: background 0.15s ease, color 0.15s ease;
+  }
+  .seg-btn.active {
+    background: #1e3a5f;
+    color: #f8fafc;
+    box-shadow: inset 0 0 0 1px #38bdf8;
+  }
+  .pad-prompt {
+    text-align: center;
+    font-size: 12px;
+    font-weight: 600;
+    color: #cbd5e1;
+    min-height: 18px;
+    margin-bottom: 10px;
+  }
+  .pad-prompt.err { color: #fca5a5; }
+  .pad-prompt.ok { color: #5eead4; }
+
+  /* 4-Digit PIN */
+  .pin-dots {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 14px;
+    margin-bottom: 12px;
+    direction: ltr;
+  }
+  .pin-dot {
+    width: 14px;
+    height: 14px;
+    border-radius: 50%;
+    border: 2px solid #475569;
+    background: transparent;
+    transition: background 0.12s ease, border-color 0.12s ease;
+  }
+  .pin-dot.filled {
+    background: #38bdf8;
+    border-color: #38bdf8;
+  }
+  .pin-grid {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 8px;
+    max-width: 248px;
+    margin: 0 auto 10px auto;
+    direction: ltr;
+  }
+  .key-btn {
+    appearance: none;
+    height: 46px;
+    border-radius: 10px;
+    border: 1px solid #283a54;
+    background: #111f35;
+    color: #f8fafc;
+    font-size: 16px;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    user-select: none;
+  }
+  .key-btn:hover { background: #192d4c; border-color: #38bdf8; }
+  .key-btn:active { transform: scale(0.96); background: #1e3a5f; }
+  .key-btn.fn {
+    font-size: 12px;
+    font-weight: 600;
+    color: #cbd5e1;
+    background: #0d1728;
+  }
+
+  /* 3x3 Pattern Grid */
+  .pattern-wrap {
+    display: flex;
+    justify-content: center;
+    margin-bottom: 10px;
+  }
+  #pattern-canvas {
+    width: 224px;
+    height: 224px;
+    touch-action: none;
+    user-select: none;
+    -webkit-user-select: none;
+    cursor: crosshair;
+    border-radius: 8px;
+    background: #070e1a;
+    border: 1px solid #24354d;
+    display: block;
+  }
+
+  .pad-footer {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+    max-width: 248px;
+    margin: 0 auto;
+  }
+  .foot-btn {
+    appearance: none;
+    height: 36px;
+    border-radius: 7px;
+    border: 1px solid #2c415f;
+    background: #0f1b2e;
+    color: #e2e8f0;
+    font-size: 12px;
+    font-weight: 700;
+    cursor: pointer;
+  }
+  .foot-btn:hover { background: #182a45; border-color: #38bdf8; }
+  .hidden { display: none !important; }
+</style>
+</head>
+<body>
+<div class="pad-card" id="pad-card">
+  <div class="pad-seg">
+    <button type="button" class="seg-btn active" id="tab-pin"></button>
+    <button type="button" class="seg-btn" id="tab-pattern"></button>
+  </div>
+
+  <div class="pad-prompt" id="pad-prompt"></div>
+
+  <div id="pin-view">
+    <div class="pin-dots" id="pin-dots">
+      <span class="pin-dot"></span>
+      <span class="pin-dot"></span>
+      <span class="pin-dot"></span>
+      <span class="pin-dot"></span>
+    </div>
+    <div class="pin-grid" id="pin-grid"></div>
+  </div>
+
+  <div id="pattern-view" class="hidden">
+    <div class="pattern-wrap">
+      <canvas id="pattern-canvas" width="224" height="224"></canvas>
+    </div>
+  </div>
+
+  <div class="pad-footer">
+    <button type="button" class="foot-btn" id="btn-back"></button>
+    <button type="button" class="foot-btn" id="btn-clear"></button>
+  </div>
+</div>
+
+<script>
+(function () {
+  let cfg = {
+    rtl: false,
+    initialMode: "pin",
+    purpose: "verify",
+    lblPinTab: "4-Digit PIN",
+    lblPatternTab: "3x3 Pattern",
+    lblClear: "Clear",
+    lblDel: "Delete",
+    lblBack: "Back",
+    lblPromptPin: "Enter 4-digit PIN",
+    lblPromptPattern: "Draw pattern (min 4 points)",
+    lblMinPointsErr: "Connect at least 4 points",
+    lblSubmitted: "Code captured",
+  };
+
+  let activeMode = "pin";
+  let pinVal = "";
+  let patternNodes = [];
+  let isDrawing = false;
+  let pointerPos = null;
+  let statusMsg = "";
+  let statusClass = "";
+  let submitNonce = 0;
+
+  const cardEl = document.getElementById("pad-card");
+  const tabPin = document.getElementById("tab-pin");
+  const tabPattern = document.getElementById("tab-pattern");
+  const promptEl = document.getElementById("pad-prompt");
+  const pinView = document.getElementById("pin-view");
+  const patternView = document.getElementById("pattern-view");
+  const pinDotsEl = document.getElementById("pin-dots");
+  const pinGridEl = document.getElementById("pin-grid");
+  const btnBack = document.getElementById("btn-back");
+  const btnClear = document.getElementById("btn-clear");
+  const pCanvas = document.getElementById("pattern-canvas");
+  const pCtx = pCanvas.getContext("2d");
+
+  const SIZE = 224;
+  const DPR = Math.min(window.devicePixelRatio || 1, 2);
+  pCanvas.width = SIZE * DPR;
+  pCanvas.height = SIZE * DPR;
+  pCtx.scale(DPR, DPR);
+
+  const DOT_COORDS = [];
+  const MARGIN = 44;
+  const STEP = (SIZE - 2 * MARGIN) / 2;
+  for (let r = 0; r < 3; r++) {
+    for (let c = 0; c < 3; c++) {
+      DOT_COORDS.push({ x: MARGIN + c * STEP, y: MARGIN + r * STEP });
+    }
+  }
+
+  function postMsg(type, payload) {
+    window.parent.postMessage(Object.assign({ isStreamlitMessage: true, type: type }, payload || {}), "*");
+  }
+
+  function updateHeight() {
+    const h = Math.ceil(cardEl.getBoundingClientRect().height) + 4;
+    postMsg("streamlit:setFrameHeight", { height: h });
+  }
+
+  function emitResult(action, mode, secret) {
+    submitNonce += 1;
+    postMsg("streamlit:setComponentValue", {
+      value: {
+        action: action,
+        mode: mode,
+        secret: secret,
+        purpose: cfg.purpose,
+        nonce: Date.now() + "-" + submitNonce,
+      },
+      dataType: "json",
+    });
+  }
+
+  function renderUI() {
+    cardEl.setAttribute("dir", cfg.rtl ? "rtl" : "ltr");
+    tabPin.textContent = cfg.lblPinTab;
+    tabPattern.textContent = cfg.lblPatternTab;
+    btnBack.textContent = cfg.lblBack;
+    btnClear.textContent = cfg.lblClear;
+
+    tabPin.classList.toggle("active", activeMode === "pin");
+    tabPattern.classList.toggle("active", activeMode === "pattern");
+    pinView.classList.toggle("hidden", activeMode !== "pin");
+    patternView.classList.toggle("hidden", activeMode !== "pattern");
+
+    if (statusMsg) {
+      promptEl.textContent = statusMsg;
+      promptEl.className = "pad-prompt " + statusClass;
+    } else {
+      promptEl.textContent = activeMode === "pin" ? cfg.lblPromptPin : cfg.lblPromptPattern;
+      promptEl.className = "pad-prompt";
+    }
+
+    const dots = pinDotsEl.querySelectorAll(".pin-dot");
+    dots.forEach((d, idx) => d.classList.toggle("filled", idx < pinVal.length));
+
+    buildPinKeypad();
+    drawPattern();
+    setTimeout(updateHeight, 10);
+  }
+
+  function buildPinKeypad() {
+    pinGridEl.innerHTML = "";
+    const keys = ["1","2","3","4","5","6","7","8","9","CLEAR","0","DEL"];
+    keys.forEach((k) => {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.className = "key-btn" + (k === "CLEAR" || k === "DEL" ? " fn" : "");
+      b.textContent = k === "CLEAR" ? cfg.lblClear : (k === "DEL" ? cfg.lblDel : k);
+      b.addEventListener("click", () => {
+        if (k === "CLEAR") {
+          pinVal = "";
+          statusMsg = "";
+          statusClass = "";
+          renderUI();
+        } else if (k === "DEL") {
+          pinVal = pinVal.slice(0, -1);
+          statusMsg = "";
+          statusClass = "";
+          renderUI();
+        } else if (pinVal.length < 4) {
+          pinVal += k;
+          statusMsg = "";
+          statusClass = "";
+          renderUI();
+          if (pinVal.length === 4) {
+            const captured = pinVal;
+            setTimeout(() => {
+              statusMsg = cfg.lblSubmitted;
+              statusClass = "ok";
+              renderUI();
+              emitResult("submit", "pin", captured);
+              pinVal = "";
+              setTimeout(() => {
+                statusMsg = "";
+                statusClass = "";
+                renderUI();
+              }, 350);
+            }, 140);
+          }
+        }
+      });
+      pinGridEl.appendChild(b);
+    });
+  }
+
+  function drawPattern(lineColor) {
+    pCtx.clearRect(0, 0, SIZE, SIZE);
+    const activeColor = lineColor || "#38bdf8";
+
+    if (patternNodes.length > 0) {
+      pCtx.lineWidth = 4;
+      pCtx.lineCap = "round";
+      pCtx.lineJoin = "round";
+      pCtx.strokeStyle = activeColor;
+      pCtx.beginPath();
+      patternNodes.forEach((idx, i) => {
+        const pt = DOT_COORDS[idx];
+        if (i === 0) pCtx.moveTo(pt.x, pt.y);
+        else pCtx.lineTo(pt.x, pt.y);
+      });
+      if (isDrawing && pointerPos) {
+        pCtx.lineTo(pointerPos.x, pointerPos.y);
+      }
+      pCtx.stroke();
+    }
+
+    for (let i = 0; i < 9; i++) {
+      const pt = DOT_COORDS[i];
+      const selected = patternNodes.includes(i);
+      pCtx.beginPath();
+      pCtx.arc(pt.x, pt.y, selected ? 14 : 11, 0, Math.PI * 2);
+      pCtx.fillStyle = selected ? "rgba(56, 189, 248, 0.18)" : "rgba(30, 41, 59, 0.7)";
+      pCtx.fill();
+      pCtx.lineWidth = 1.5;
+      pCtx.strokeStyle = selected ? activeColor : "#475569";
+      pCtx.stroke();
+
+      pCtx.beginPath();
+      pCtx.arc(pt.x, pt.y, selected ? 5.5 : 4, 0, Math.PI * 2);
+      pCtx.fillStyle = selected ? activeColor : "#94a3b8";
+      pCtx.fill();
+    }
+  }
+
+  function addCollinearMiddle(prevIdx, nextIdx) {
+    const r1 = Math.floor(prevIdx / 3), c1 = prevIdx % 3;
+    const r2 = Math.floor(nextIdx / 3), c2 = nextIdx % 3;
+    if ((r1 + r2) % 2 === 0 && (c1 + c2) % 2 === 0) {
+      const mid = ((r1 + r2) / 2) * 3 + ((c1 + c2) / 2);
+      if (mid !== prevIdx && mid !== nextIdx && !patternNodes.includes(mid)) {
+        patternNodes.push(mid);
+      }
+    }
+  }
+
+  function canvasPoint(ev) {
+    const rect = pCanvas.getBoundingClientRect();
+    const clientX = ev.touches && ev.touches.length ? ev.touches[0].clientX : ev.clientX;
+    const clientY = ev.touches && ev.touches.length ? ev.touches[0].clientY : ev.clientY;
+    return {
+      x: ((clientX - rect.left) / rect.width) * SIZE,
+      y: ((clientY - rect.top) / rect.height) * SIZE,
+    };
+  }
+
+  function hitNode(pos) {
+    for (let i = 0; i < 9; i++) {
+      const d = DOT_COORDS[i];
+      if (Math.hypot(pos.x - d.x, pos.y - d.y) <= 22) return i;
+    }
+    return -1;
+  }
+
+  function startDraw(ev) {
+    ev.preventDefault();
+    const pos = canvasPoint(ev);
+    isDrawing = true;
+    patternNodes = [];
+    statusMsg = "";
+    statusClass = "";
+    pointerPos = pos;
+    const hit = hitNode(pos);
+    if (hit !== -1) patternNodes.push(hit);
+    drawPattern();
+  }
+
+  function moveDraw(ev) {
+    if (!isDrawing) return;
+    ev.preventDefault();
+    const pos = canvasPoint(ev);
+    pointerPos = pos;
+    const hit = hitNode(pos);
+    if (hit !== -1 && !patternNodes.includes(hit)) {
+      if (patternNodes.length > 0) {
+        addCollinearMiddle(patternNodes[patternNodes.length - 1], hit);
+      }
+      patternNodes.push(hit);
+    }
+    drawPattern();
+  }
+
+  function endDraw(ev) {
+    if (!isDrawing) return;
+    if (ev && ev.cancelable) ev.preventDefault();
+    isDrawing = false;
+    pointerPos = null;
+    if (patternNodes.length === 0) {
+      drawPattern();
+      return;
+    }
+    if (patternNodes.length < 4) {
+      statusMsg = cfg.lblMinPointsErr;
+      statusClass = "err";
+      drawPattern("#ef4444");
+      promptEl.textContent = statusMsg;
+      promptEl.className = "pad-prompt err";
+      setTimeout(() => {
+        patternNodes = [];
+        drawPattern();
+      }, 450);
+      return;
+    }
+    const code = patternNodes.join("-");
+    statusMsg = cfg.lblSubmitted;
+    statusClass = "ok";
+    drawPattern("#10b981");
+    promptEl.textContent = statusMsg;
+    promptEl.className = "pad-prompt ok";
+    emitResult("submit", "pattern", code);
+    setTimeout(() => {
+      patternNodes = [];
+      statusMsg = "";
+      statusClass = "";
+      renderUI();
+    }, 550);
+  }
+
+  if (window.PointerEvent) {
+    pCanvas.addEventListener("pointerdown", (e) => {
+      try { pCanvas.setPointerCapture(e.pointerId); } catch (_) {}
+      startDraw(e);
+    });
+    pCanvas.addEventListener("pointermove", moveDraw);
+    pCanvas.addEventListener("pointerup", endDraw);
+    pCanvas.addEventListener("pointercancel", endDraw);
+  } else {
+    pCanvas.addEventListener("mousedown", startDraw);
+    window.addEventListener("mousemove", moveDraw);
+    window.addEventListener("mouseup", endDraw);
+    pCanvas.addEventListener("touchstart", startDraw, { passive: false });
+    pCanvas.addEventListener("touchmove", moveDraw, { passive: false });
+    pCanvas.addEventListener("touchend", endDraw, { passive: false });
+  }
+
+  tabPin.addEventListener("click", () => {
+    activeMode = "pin";
+    pinVal = "";
+    patternNodes = [];
+    statusMsg = "";
+    statusClass = "";
+    renderUI();
+  });
+
+  tabPattern.addEventListener("click", () => {
+    activeMode = "pattern";
+    pinVal = "";
+    patternNodes = [];
+    statusMsg = "";
+    statusClass = "";
+    renderUI();
+  });
+
+  btnClear.addEventListener("click", () => {
+    pinVal = "";
+    patternNodes = [];
+    statusMsg = "";
+    statusClass = "";
+    renderUI();
+  });
+
+  btnBack.addEventListener("click", () => {
+    pinVal = "";
+    patternNodes = [];
+    statusMsg = "";
+    statusClass = "";
+    emitResult("back", activeMode, "");
+    renderUI();
+  });
+
+  let initializedMode = false;
+  window.addEventListener("message", function (event) {
+    const data = event.data;
+    if (!data || data.type !== "streamlit:render") return;
+    const args = data.args || {};
+    Object.assign(cfg, args);
+    if (!initializedMode && args.initialMode) {
+      activeMode = args.initialMode;
+      initializedMode = true;
+    }
+    renderUI();
+  });
+
+  postMsg("streamlit:componentReady", { apiVersion: 1 });
+  renderUI();
+})();
+</script>
+</body>
+</html>

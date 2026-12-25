@@ -62,8 +62,8 @@ def simulate_multiloop_pond(
         0.0,
         None,
     )
-    # Assume 1.25 m average depth -> pond surface area = volume_m3 / 1.25
-    pond_area_m2 = cfg.volume_m3 / 1.25
+    # Use custom surface_area_m2 when provided, else default 1.25 m average depth -> volume_m3 / 1.25
+    pond_area_m2 = cfg.effective_area_m2
     pv_power_kw = estimate_solar_pv_power_kw(
         raw_solar_w_m2=raw_solar,
         ambient_temp_c=ambient_temp,
@@ -150,8 +150,9 @@ def simulate_multiloop_pond(
 
         do_sat = float(dissolved_oxygen_saturation(temp_c[t], salinity_ppt[t]))
         recent_feed = feed_kg_hr[max(0, t - 3) : t + 1].sum()
+        vol_scale = 1.0 if cfg.volume_m3 == 500.0 else (500.0 / max(cfg.volume_m3, 1.0))
         temp_q10 = 1.0 + 0.055 * (temp_c[t] - 26.0)
-        respiration = (0.58 + 0.014 * recent_feed) * temp_q10
+        respiration = (0.58 + 0.014 * recent_feed * vol_scale) * temp_q10
 
         algae_photo = 0.90 * algae_factor * solar_norm
         algae_night_resp = 0.35 * algae_factor * (1.0 if raw_solar[t] < 20 else 0.0)
